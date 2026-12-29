@@ -1,24 +1,38 @@
-# AKIRA LIFE — Personal Lite
+# AKIRA LIFE
 
-Versi PWA personal tanpa login, backend, atau layanan pihak ketiga. Aplikasi saat ini masih berupa starter; sebagian besar dari 12 modul belum memiliki model dan fungsi khusus.
+AKIRA LIFE adalah aplikasi web pribadi yang berjalan di browser tanpa backend, login, CDN, atau runtime service pihak ketiga. Core System kini memakai IndexedDB, Web Crypto API, dan service worker lokal. **Sebagian besar dari 12 modul masih menggunakan UI CRUD generik dan belum memiliki fungsi khusus.**
 
-## Fitur dasar
-- Dashboard Cream Minimal, grid 12 menu, dan navigasi bawah.
-- CRUD generik (judul, detail, tanggal, nominal, status) untuk menu dan pencarian atas record generik.
-- Pengaturan nama sapaan, sembunyikan/tampilkan menu, serta Light/Dark Mode.
-- Ekspor/impor JSON untuk data generik.
-- Manifest dan service worker dengan cache shell lokal.
+## Core System yang tersedia
 
-## Cara menjalankan
-PWA install membutuhkan hosting HTTPS. Untuk GitHub Pages, publikasikan isi repository dari root branch; jalur manifest, ikon, dan service worker bersifat relatif sehingga dapat berjalan di subpath repository. Buka URL HTTPS di Chrome Android dan pilih menu ⋮ → Install app / Tambahkan ke layar utama.
+- Database IndexedDB berversi dengan store terpisah untuk record, pengaturan, file/media, dan entitas modul.
+- Migrasi satu kali dari `localStorage` versi lama. Data lama baru dihapus setelah migrasi IndexedDB berhasil; record `Data Pribadi` dienkripsi selama migrasi.
+- Personal Vault memakai AES-GCM; kunci dibungkus oleh kata sandi dan kunci pemulihan. Kata sandi tidak disimpan.
+- Backup mandiri `.akirabackup` terenkripsi, mencakup store, relasi, pengaturan, dan Blob media. Restore divalidasi sebelum perubahan dan memakai satu transaksi IndexedDB.
+- JSON backup versi lama masih dapat diimpor; JSON lama tidak terenkripsi dan tidak mencakup media.
+- Service worker cache shell lokal dan fallback navigasi offline; semua URL aset relatif agar mendukung subpath GitHub Pages.
 
-Bisa juga dijalankan lokal dengan server statis, tetapi membuka index.html langsung dari file manager tidak mengaktifkan service worker/PWA.
+## Menjalankan aplikasi
 
-## Catatan penting
-Data saat ini tersimpan di `localStorage` browser dalam bentuk yang tidak terenkripsi. Jangan masukkan rahasia berisiko tinggi. Backup JSON juga tidak terenkripsi. Browser dapat menghapus data situs; lakukan backup berkala.
+PWA membutuhkan HTTPS atau `localhost`; membuka `index.html` lewat `file://` tidak mendukung service worker dan dapat membatasi Web Crypto. Untuk GitHub Pages, publikasikan repository dari root branch; jangan mengubah jalur relatif menjadi URL root `/`.
 
-## Dokumen pengembangan
+Saat data lama ditemukan, aplikasi memigrasikannya otomatis. Jika terdapat record Data Pribadi, aplikasi meminta kata sandi Vault dan menampilkan kunci pemulihan satu kali. Simpan kunci pemulihan offline.
 
-- [Rancangan arsitektur](./ARCHITECTURE.md)
-- [Rancangan skema IndexedDB](./DATABASE_SCHEMA.md)
-- [Progres dan tahapan implementasi](./DEVELOPMENT_PROGRESS.md)
+Untuk backup, pilih **Cadangkan data terenkripsi**, buat kata sandi backup, lalu simpan berkas `.akirabackup`. Restore meminta kata sandi yang sama. Kehilangan kata sandi backup membuat arsip tidak dapat dibuka.
+
+## Pengujian
+
+```sh
+npm install
+npm test
+```
+
+`fake-indexeddb` hanya merupakan dependency pengujian; aplikasi runtime tidak memuat library tersebut atau dependency dari CDN. Lihat [TESTING.md](./TESTING.md) untuk cakupan dan batasan uji browser.
+
+## Dokumentasi
+
+- [Arsitektur](./ARCHITECTURE.md)
+- [Skema database](./DATABASE_SCHEMA.md)
+- [Progres pengembangan](./DEVELOPMENT_PROGRESS.md)
+- [Panduan pemulihan](./RECOVERY_GUIDE.md)
+- [Testing](./TESTING.md)
+- [Changelog](./CHANGELOG.md)

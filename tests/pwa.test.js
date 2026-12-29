@@ -1,0 +1,83 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import vm from "node:vm";
+
+const root = new URL("../", import.meta.url);
+const read = file => fs.readFile(new URL(file, root), "utf8");
+
+test("PWA assets resolve from a GitHub Pages repository subpath", async () => {
+  const manifest = JSON.parse(await read("manifest.webmanifest"));
+  const html = await read("index.html");
+  const css = await read("style.css");
+  const worker = await read("sw.js");
+  const base = new URL("https://owner.github.io/akira-life/");
+
+  assert.equal(new URL(manifest.start_url, base).pathname, "/akira-life/");
+  assert.equal(new URL(manifest.scope, base).pathname, "/akira-life/");
+  for (const icon of manifest.icons) {
+    assert.ok(await fs.stat(new URL(icon.src, root)));
+    assert.equal(new URL(icon.src, base).pathname.startsWith("/akira-life/"), true);
+  }
+  for (const [, asset] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
+    if (/^(?:https?:|data:|#)/.test(asset)) continue;
+    assert.ok(await fs.stat(new URL(asset, root)), `HTML asset missing: ${asset}`);
+    assert.equal(new URL(asset, base).pathname.startsWith("/akira-life/"), true, `HTML asset escaped Pages subpath: ${asset}`);
+  }
+  for (const [, asset] of css.matchAll(/url\(['"]?([^'")]+)['"]?\)/g)) {
+    assert.ok(!/^https?:/.test(asset), `runtime external CSS asset: ${asset}`);
+    assert.ok(await fs.stat(new URL(asset, root)), `CSS asset missing: ${asset}`);
+  }
+  assert.match(worker, /new URL\("\.\/core\.js", APP_ROOT\)/);
+});
+
+test("service worker precaches the subpath shell and falls back to the app offline", async () => {
+  const workerSource = await read("sw.js");
+  const handlers = {};
+  const cacheEntries = new Map();
+  const origin = "https://owner.github.io";
+  const scope = `${origin}/akira-life/`;
+  const cache = {
+    put: async (key, response) => cacheEntries.set(typeof key === "string" ? key : key.url, response.clone())
+  };
+  const caches = {
+    open: async () => cache,
+    match: async key => cacheEntries.get(typeof key === "string" ? key : key.url),
+    keys: async () => ["akira-life-shell-v2", "other-app-cache"],
+    delete: async key => key === "akira-life-shell-v2"
+  };
+  let offline = false;
+  const self = {
+    registration: { scope },
+    location: { origin },
+    clients: { claim: async () => {} },
+    addEventListener: (name, handler) => { handlers[name] = handler; }
+  };
+  const context = {
+    self, caches, URL, Response, console,
+    fetch: async input => {
+      if (offline) throw new Error("offline");
+      const requestUrl = new URL(typeof input === "string" ? input : input.url);
+      assert.equal(requestUrl.pathname.startsWith("/akira-life/"), true, "precache request must remain within Pages subpath");
+      return new Response(`asset:${requestUrl.pathname}`, { status: 200 });
+    }
+  };
+  vm.createContext(context);
+  vm.runInContext(workerSource, context);
+
+  let install;
+  handlers.install({ waitUntil: promise => { install = promise; } });
+  await install;
+  assert.ok([...cacheEntries.keys()].some(url => url.endsWith("/akira-life/core.js")));
+
+  let activate;
+  handlers.activate({ waitUntil: promise => { activate = promise; } });
+  await activate;
+  offline = true;
+  let navigation;
+  handlers.fetch({
+    request: { method: "GET", url: `${scope}notes`, mode: "navigate" },
+    respondWith: promise => { navigation = promise; }
+  });
+  assert.equal(await (await navigation).text(), "asset:/akira-life/index.html");
+});

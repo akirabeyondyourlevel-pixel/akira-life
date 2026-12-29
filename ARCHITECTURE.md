@@ -1,66 +1,54 @@
-# AKIRA LIFE — Rancangan Arsitektur
+# AKIRA LIFE — Arsitektur
 
-## Status dan batasan
+## Status implementasi
 
-Dokumen ini menggambarkan arah implementasi, bukan klaim bahwa sistem tersebut sudah tersedia. Saat ini aplikasi adalah satu halaman statis: `index.html`, `style.css`, dan `app.js`; penyimpanan masih `localStorage` dan modul memakai record generik. Tahap persiapan membenahi shell PWA dan validasi input pemulihan tanpa membangun ulang seluruh aplikasi.
+Core System berjalan di browser dan tidak memerlukan backend/CDN. `core.js` menyediakan IndexedDB, migrasi, penyimpanan entitas dan Blob, enkripsi Vault, pencarian dasar, serta backup/restore. `app.js` memakai Core API; fallback penyimpanan utama ke localStorage tidak ada. UI menu selain Vault masih generik dan belum memakai seluruh store/domain API.
 
-## Prinsip
+## Lapisan aplikasi
 
-- Berjalan di browser tanpa backend, login, CDN, atau runtime service pihak ketiga.
-- IndexedDB menjadi satu-satunya sumber data aplikasi; localStorage tidak digunakan untuk record atau file.
-- UI modul memanggil layanan domain, bukan membaca IndexedDB secara langsung.
-- Validasi dan normalisasi data dilakukan sebelum transaksi tulis.
-- Data sensitif dienkripsi sebelum ditulis; kesalahan penyimpanan dan pemulihan harus terlihat oleh pengguna.
-- Repository dipublikasikan sebagai static site, termasuk pada subpath GitHub Pages.
+1. **PWA shell** — `index.html`, `style.css`, `manifest.webmanifest`, aset lokal, dan `sw.js`.
+2. **UI** — `app.js`; event handler menerima input melalui DOM, tidak menggunakan `eval` atau inline handler untuk ID record.
+3. **Core API** — `core.js`; modul menggunakan `records`, `entities`, `media`, `settings`, `activity`, `vault`, `backup`, dan `search`.
+4. **IndexedDB** — database `akira-life`, versi skema `1`, object store per domain, indeks, serta transaksi atomik untuk operasi terkait.
+5. **Web Crypto** — AES-GCM-256 dan PBKDF2-HMAC-SHA-256; semua kriptografi berjalan lokal.
 
-## Lapisan aplikasi yang dituju
-
-1. **Shell PWA** — HTML, CSS, manifest, ikon lokal, routing/view ringan, aksesibilitas, dan service worker.
-2. **UI dan modul** — komponen/form khusus modul; validasi field dan rendering menggunakan DOM/text nodes, bukan interpolasi data ke handler inline.
-3. **Layanan domain** — aturan utang/piutang, relasi keluarga, kalender, pencarian, aktivitas, dan operasi media.
-4. **Repository IndexedDB** — transaksi, indeks, relasi, migrasi skema, serta penanganan quota/abort.
-5. **Keamanan dan portabilitas** — Web Crypto untuk vault dan backup; validasi arsip sebelum pemulihan transaksional.
-
-Modul menggunakan layanan bersama untuk pencarian, kategori, file, pengaturan, aktivitas, dan backup. Hubungan antarmodul disimpan dengan ID stabil, bukan salinan objek yang mudah tidak sinkron.
+Tidak ada transaksi mentah yang mengekspos store internal (`records`, `vaultMeta`, `appMeta`, `activity`) ke UI. Record Personal Vault harus lewat `records.put/list/get/delete` agar enkripsi tidak dapat dilewati oleh jalur penyimpanan normal.
 
 ## IndexedDB dan migrasi
 
-Nama database yang direncanakan `akira-life`; upgrade skema menggunakan `version` IndexedDB dan operasi `onupgradeneeded` yang idempoten. Upgrade menambah/membuat store dan indeks, tidak menghapus data. Untuk migrasi besar, migrasikan dalam batch dengan versi migrasi tercatat, dan pertahankan ekspor backup sebelum migrasi.
+Database menggunakan object store dengan keyPath stabil dan indeks untuk module, tanggal, folder, kategori, parent/owner, dan pencarian terstruktur. `onupgradeneeded` membuat store/indeks yang belum ada dan tidak menghapus data lama. Versi skema dinaikkan saat perubahan struktur berikutnya; backup merekam versi database.
 
-Transaksi tulis dibuat sesingkat mungkin. Validasi file dan parsing backup berlangsung sebelum transaksi; penggantian data dilakukan dalam satu transaksi readwrite yang mencakup store yang akan diganti. Jika satu operasi gagal, transaksi abort dan versi sebelumnya tetap tersedia.
+Saat pertama dibuka, aplikasi memeriksa `localStorage` key lama `akira-life-lite-v1`. Migrasi memvalidasi payload, mengenkripsi semua record `Data Pribadi` sebelum penulisan, lalu menyimpan record, pengaturan, aktivitas, serta marker migrasi dalam transaksi. Salinan lama dihapus hanya setelah transaksi dan pembacaan ulang berhasil. Jika data lama rusak, kata sandi dibatalkan, atau penulisan gagal, sumber legacy tidak dihapus.
 
-Rincian store dan indeks awal ada di [DATABASE_SCHEMA.md](./DATABASE_SCHEMA.md).
+Store `records` menyimpan record generik untuk UI yang sudah ada. Store khusus entitas dan media tersedia sebagai dasar modul. Helper relasi memeriksa owner, pembayaran, relasi keluarga tanpa duplikasi/siklus, dan folder tanpa siklus; penghapusan menolak entitas yang masih memiliki relasi.
 
-## Enkripsi Personal Vault
+## Personal Vault
 
-- Buat data-encryption key (DEK) acak 256-bit dengan `crypto.getRandomValues`.
-- Enkripsi setiap payload sensitif dengan AES-GCM 256-bit, nonce 96-bit baru per operasi, dan additional authenticated data yang mengikat versi skema serta ID record.
-- Bungkus DEK dengan key-encryption key yang diturunkan dari passphrase memakai PBKDF2-HMAC-SHA-256 dan salt acak; parameter KDF disimpan agar dapat dibaca kembali.
-- Jangan simpan passphrase atau key mentah di localStorage/IndexedDB. CryptoKey aktif hanya berada di memori selama sesi terbuka dan dibuang saat vault dikunci/halaman ditutup.
-- Sediakan recovery key acak yang ditampilkan satu kali untuk dibukukan/disimpan offline; simpan hanya salt dan wrapped DEK. Kehilangan passphrase sekaligus recovery key berarti data tidak dapat dipulihkan.
-- Jangan pernah mengirim plaintext atau key ke jaringan. Validasi password/KDF gagal tanpa mengubah ciphertext.
+- DEK acak 256-bit dibuat dengan `crypto.getRandomValues`; CryptoKey aktif non-extractable dan hanya berada di memori.
+- Payload `Data Pribadi` dienkripsi AES-GCM-256 dengan nonce baru 96-bit dan AAD yang mengikat ID record serta versi envelope.
+- DEK dibungkus oleh key yang diturunkan dari kata sandi via PBKDF2-SHA-256, salt acak 128-bit, 600.000 iterasi.
+- Kunci pemulihan acak 256-bit membungkus DEK secara terpisah. Hanya wrapped key yang tersimpan di `vaultMeta`; recovery code ditampilkan satu kali dan tidak disimpan.
+- Kata sandi dan recovery code tidak masuk IndexedDB/localStorage. Vault dikunci dan cache record dibersihkan saat tab ditutup/dipindahkan ke BFCache atau lewat tombol Kunci.
+- Kehilangan kata sandi dan recovery code berarti record Vault tidak dapat dipulihkan.
 
-Parameter KDF akhir perlu diuji pada perangkat mobile sasaran; jangan menurunkan parameter secara diam-diam demi performa. Re-enkripsi dan rotasi key harus memiliki jalur pemulihan dan backup lebih dahulu.
+Data modul lain **belum dienkripsi saat tersimpan di perangkat**. Backup penuh dienkripsi, tetapi jangan menganggap semua object store telah dienkripsi at-rest.
 
 ## Backup dan restore
 
-Format target adalah arsip versi `.akirabackup` berisi manifest, snapshot store, dan blob media yang dirujuk oleh ID. Format arsip menggunakan library ZIP open-source yang dibundel lokal; tidak ada CDN. Manifest mencatat versi format/aplikasi, nama store, jumlah record/file, ukuran, MIME, relasi, dan checksum untuk mendeteksi arsip rusak.
+Format `.akirabackup` adalah arsip biner mandiri bertanda `AKIRABKP`, bukan JSON atau ZIP. Header menyimpan versi format, PBKDF2-SHA-256, salt, ukuran, ID arsip, dan parameter chunk; data JSON database serta Blob media berada dalam ciphertext AES-GCM. Arsip dibagi menjadi chunk 1 MiB, tiap chunk memiliki nonce unik turunan dari prefix acak arsip dan counter, serta AAD arsip/counter. Autentikasi GCM mendeteksi perubahan atau pemotongan data.
 
-Seluruh arsip dienkripsi dengan Web Crypto memakai passphrase backup (AES-GCM dengan KDF dan salt tersimpan di header). Payload Vault tetap terenkripsi di database maupun dalam backup. UI restore harus:
+Restore mendekripsi dan memvalidasi seluruh manifest, store, key, file, referensi, dan relasi sebelum menyentuh database. Penggantian seluruh store dilakukan dalam satu transaksi IndexedDB readwrite; jika put/clear gagal, transaksi abort mempertahankan data lama. Restore baru meminta konfirmasi setelah persiapan valid selesai. JSON lama hanya mengganti record generik, pengaturan, dan aktivitas; media/store lain dipertahankan dan JSON legacy tetap tidak terenkripsi.
 
-1. Membatasi/validasi input dan memeriksa versi, struktur, checksum, ukuran, serta referensi file.
-2. Meminta konfirmasi dan menampilkan bahwa restore akan mengganti data lokal.
-3. Menyimpan snapshot pemulihan sementara atau mengandalkan transaksi atomik sebelum mengganti isi store.
-4. Menulis semua store dan media dalam transaksi yang dapat abort; hanya menampilkan sukses setelah commit.
+Web Crypto tidak menyediakan enkripsi streaming. Implementasi mengolah input per chunk untuk menghindari satu operasi AES besar, tetapi browser tetap menyimpan chunk terenkripsi dan objek Blob selama ekspor/pemulihan. Ukuran arsip praktis dibatasi memori, quota, dan kemampuan browser; error tidak mengubah database sebelum commit.
 
-Format JSON saat ini hanya kompatibel sebagai format legacy untuk data generik, tidak memuat media dan tidak terenkripsi.
+## Keamanan dan batas browser
 
-## PWA, offline, dan GitHub Pages
+Struktur, key, dan relasi backup divalidasi sebelum restore; teks UI di-escape dan aksi record memakai event delegation. Tidak ada dependency runtime eksternal. Kode yang berjalan pada origin aplikasi tetap dapat membaca UI atau memanggil API browser; karena itu jangan meng-host file yang tidak tepercaya pada origin yang sama.
 
-Manifest, stylesheet, script, ikon, dan gambar shell harus lokal. Jalur aset menggunakan URL relatif terhadap dokumen/registration scope—tanpa root `/`—agar bekerja pada `https://<user>.github.io/<repository>/`. Service worker hanya mengintersep GET same-origin di scope aplikasi; navigasi menggunakan network-first dengan dokumen aplikasi sebagai fallback offline, sementara shell memakai cache berversi. Cache aplikasi lama dibersihkan hanya jika memiliki prefix AKIRA LIFE.
+Data hanya tersedia dalam browser/profile perangkat tersebut; tidak ada sinkronisasi. Browser dapat menghapus IndexedDB. Gunakan backup terenkripsi berkala dan simpan kata sandinya terpisah dari arsip.
 
-Pembaruan tidak menghapus database. Service worker baru menunggu lifecycle normal agar tidak mengganti shell saat pengguna sedang aktif; perubahan IndexedDB harus memakai migrasi non-destruktif.
+## PWA dan GitHub Pages
 
-## Keamanan rendering dan impor
+Manifest dan asset memakai URL relatif; service worker hanya mengintersep GET same-origin di scope. Shell cache mencakup `core.js` dan aset lokal, navigasi memakai network-first dengan `index.html` sebagai fallback offline. Cache versi lama dibersihkan hanya jika memakai prefix AKIRA LIFE. IndexedDB tidak dihapus saat service worker diperbarui.
 
-Record yang diimpor dianggap tidak tepercaya. Periksa versi dan bentuk skema sebelum mengubah state; field teks ditampilkan sebagai teks, dan aksi record menggunakan event delegation serta ID di `dataset`, tidak pernah dalam JavaScript inline. Jangan menganggap escaping HTML cukup untuk konteks atribut atau script. Restore hanya mengubah state setelah parse, validasi, dan konfirmasi berhasil.
+PWA beroperasi pada HTTPS/localhost; installability dan persistence bergantung browser. Service worker maupun IndexedDB tidak dapat bekerja pada akses `file://`.

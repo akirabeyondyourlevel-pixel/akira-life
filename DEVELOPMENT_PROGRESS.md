@@ -1,31 +1,40 @@
 # AKIRA LIFE — Progres Pengembangan
 
-## Tahap persiapan
+## Status saat ini: Core System
 
-- [x] Audit repository, teknologi, dan status Git.
-- [x] Buat checkpoint awal `akira-life-checkpoint-initial-2026-12-29`.
-- [x] Buat branch kerja `akira-life-development`.
-- [x] Betulkan rujukan ikon dan aset lokal untuk PWA/subpath GitHub Pages.
-- [x] Perbaiki batas intersepsi dan fallback offline service worker.
-- [x] Hapus ketergantungan banner runtime eksternal.
-- [x] Hilangkan handler inline record dan validasi/normalisasi backup sebelum restore.
-- [x] Dokumentasikan rancangan arsitektur, database, enkripsi, backup/restore, dan urutan kerja.
-- [ ] Terapkan IndexedDB, migrasi data, serta operasi repository.
-- [ ] Implementasikan vault terenkripsi dan recovery key.
-- [ ] Ganti JSON legacy dengan backup/restore arsip terenkripsi yang mencakup semua media.
-- [ ] Implementasikan modul khusus, pencarian terpadu yang membuka hasil, pengaturan dashboard/lokalisasi.
-- [ ] Tambahkan pengujian otomatis dan uji browser/PWA pada subpath.
-- [ ] Verifikasi deployment GitHub Pages dari remote.
+- [x] Branch kerja `akira-life-development`; checkpoint awal dan tahap persiapan tetap tersedia.
+- [x] IndexedDB berversi, object store modul, indeks, transaksi, migrasi localStorage satu kali.
+- [x] Migrasi record Data Pribadi langsung ke ciphertext; salinan legacy dihapus hanya setelah sukses.
+- [x] AES-GCM-256, PBKDF2-SHA-256, penguncian sesi, recovery key, dan reset kata sandi lewat recovery.
+- [x] API bersama records, entities, media Blob, settings, activity, search, dan backup.
+- [x] Relasi dasar, pembayaran, folder, media owner, serta perlindungan penghapusan.
+- [x] Backup biner mandiri terenkripsi per chunk; restore tervalidasi dan atomik, termasuk media.
+- [x] UI lama diarahkan ke IndexedDB; backup baru terenkripsi dan JSON lama hanya diimpor sebagai legacy.
+- [x] Dokumentasi arsitektur, skema, testing, recovery, dan changelog diperbarui.
+- [x] Suite otomatis Node/fake-indexeddb dan harness service worker lulus.
+- [ ] Verifikasi pada browser native dan deployment GitHub Pages.
 
-## Urutan tahap berikutnya
+## Belum selesai
 
-1. Bangun lapisan IndexedDB dan migrasi dari format `localStorage` tanpa menghapus sumber lama sebelum verifikasi.
-2. Implementasikan vault dan pengujian kriptografi/lock/unlock.
-3. Implementasikan format backup arsip terversi; uji media, checksum, password salah, file rusak, quota, dan rollback transaksi.
-4. Pindahkan satu modul per tahap ke repository/service domain; mulai dari catatan, lalu kontak/dokumen, keuangan, keluarga, jadwal, Studio, portofolio, dan galeri.
-5. Integrasikan global search, pengaturan, bahasa, aktivitas, dan alur navigasi; uji regresi setiap tahap.
-6. Jalankan uji offline, installability, update worker, dan deployment Pages pada jalur subpath.
+- UI/form domain khusus semua 12 modul; saat ini menu lama masih memakai CRUD generik.
+- Global search yang menavigasikan hasil ke layar detail modul.
+- UI pengaturan kategori/folder/media yang lengkap, lokalisasi Inggris, dan konfigurasi dashboard lebih lanjut.
+- Uji install, quota, restart browser, migrasi nyata dari data localStorage, dan service worker pada Chrome/Android.
+- Verifikasi live GitHub Pages.
 
-## Hasil tahap persiapan
+## Urutan tahap lanjutan
 
-Pemeriksaan sintaks JavaScript, pemeriksaan jalur aset, dan uji regresi terarah untuk validasi backup serta rendering ID tidak tepercaya dijalankan setelah perubahan. Repository tidak memiliki package manifest, test runner, maupun suite otomatis bawaan; pengujian browser dan deployment GitHub Pages belum dilakukan. Lihat ringkasan hasil aktual pada respons pengerjaan tahap persiapan.
+1. Uji Core System pada browser HTTPS/localhost nyata, termasuk restore gagal dan migrasi dari profil lama.
+2. Implementasikan UI khusus Vault, Dokumen, Kontak, dan Galeri menggunakan API Core.
+3. Implementasikan relasi Pohon Keluarga, Utang/Piutang dan pembayaran, Kalkulator, Catatan, serta Jadwal.
+4. Implementasikan AKIRA Studio dan Portofolio; integrasikan aset/media.
+5. Selesaikan global search, navigasi detail, pengaturan, bahasa, dan aksesibilitas.
+6. Jalankan regression test seluruh modul, install/offline/update PWA, dan uji GitHub Pages pada subpath.
+
+## Hasil validasi Core System
+
+- `node --check core.js app.js sw.js`: lulus.
+- `npm test`: 7 lulus, 0 gagal.
+- `git diff --check`: lulus.
+- `npm install`: 0 vulnerability dilaporkan.
+- `fake-indexeddb` menguji API IndexedDB tetapi bukan implementasi browser native. Tidak ada Chromium/Firefox di lingkungan ini, sehingga pengujian UI/browser, persistence lintas proses browser, quota native, installability, dan deployment belum dilakukan. Rincian ada di [TESTING.md](./TESTING.md).

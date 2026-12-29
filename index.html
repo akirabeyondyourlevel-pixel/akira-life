@@ -12,7 +12,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div class="app">
+<div class="app" id="appRoot" aria-busy="true" inert>
   <header class="topbar">
     <div><div class="brand">AKIRA LIFE</div><div class="subbrand">Personal Life Management</div></div>
     <button class="avatar" id="profileBtn" aria-label="Profil">A</button>
@@ -41,9 +41,9 @@
     </section>
     <section class="card backup-card">
       <div><h2>Cadangan Data</h2><p>Amankan data pribadi dengan ekspor berkala.</p></div>
-      <button class="primary" id="backupBtn">Cadangkan data</button>
+      <button class="primary" id="backupBtn">Cadangkan data terenkripsi</button>
       <button class="secondary" id="restoreBtn">Pulihkan cadangan</button>
-      <input type="file" id="restoreFile" accept="application/json,.json" hidden>
+      <input type="file" id="restoreFile" accept="application/octet-stream,.akirabackup,application/json,.json" hidden>
     </section>
   </main>
   <section id="view" class="view hidden"></section>
@@ -57,6 +57,7 @@
 </div>
 <div id="modal" class="modal hidden"><div class="modal-sheet"><div class="modal-head"><h2 id="modalTitle">Tambah data</h2><button id="closeModal" class="icon-btn">✕</button></div><div id="modalBody"></div></div></div>
 <div id="toast" class="toast"></div>
+<script src="./core.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

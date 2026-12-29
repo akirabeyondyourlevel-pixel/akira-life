@@ -1,0 +1,35 @@
+# Pengujian AKIRA LIFE
+
+## Menjalankan test
+
+```sh
+npm install
+npm test
+node --check core.js
+node --check app.js
+node --check sw.js
+```
+
+`fake-indexeddb` adalah dependency dev-only untuk Node; file aplikasi tidak mengimpor library tersebut. Tidak ada backend atau CDN pada test maupun runtime.
+
+## Cakupan otomatis saat tahap Core System
+
+`tests/core.test.js` menguji:
+
+- Migrasi legacy dan idempotensi marker.
+- Enkripsi record Data Pribadi, ketiadaan field plaintext di IndexedDB, lock/unlock, recovery key, dan reset kata sandi.
+- CRUD records, contacts, media Blob; hubungan family, folder, brand, dan pembayaran; penolakan siklus/relasi yatim.
+- Backup biner terenkripsi mencakup store, Vault, settings, dan media; restore berhasil, kata sandi salah, ciphertext rusak, struktur invalid, dan kegagalan `put` di dalam transaksi restore tanpa menghapus state sebelumnya.
+- Pembacaan ulang setelah menutup dan membuka koneksi IndexedDB.
+
+`tests/pwa.test.js` memeriksa URL manifest/aset pada subpath GitHub Pages dan mensimulasikan install/activate/fallback navigasi service worker.
+
+## Hasil terakhir
+
+Node.js v24.22.2: **7 test lulus, 0 gagal**; syntax check `core.js`, `app.js`, dan `sw.js` lulus; `git diff --check` lulus. Instalasi dependency dev melaporkan 0 vulnerability.
+
+## Batas pengujian
+
+Lingkungan pengerjaan tidak memiliki browser Chromium/Firefox dan tidak menyediakan IndexedDB native untuk Node. Karena itu IndexedDB diuji dengan `fake-indexeddb` (emulasi API), Web Crypto berjalan melalui implementasi Node, dan service worker diuji dengan harness event di Node. Installability Chrome Android, interaksi DOM nyata, kuota browser, IndexedDB native setelah proses/browser ditutup, mode offline fisik, serta deployment Pages **belum diverifikasi di browser**. Jangan anggap simulasi ini sebagai bukti uji lintas-browser.
+
+Sebelum rilis, jalankan checklist browser HTTPS/localhost pada perangkat nyata: migrasi localStorage yang berisi Vault, reload dan unlock, CRUD, media, ekspor/impor backup, tutup-buka browser, salah kata sandi/file rusak, mode offline, install, dan pembaruan service worker.
