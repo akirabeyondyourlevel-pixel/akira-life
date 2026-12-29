@@ -38,9 +38,11 @@ function openModule(name){
  <div id="recordsList">${recordMarkup(rows,name)}</div>`;
  document.getElementById("backHome").onclick=showHome;
  document.getElementById("addRecord").onclick=()=>editRecord(name);
- document.getElementById("moduleSearch").oninput=e=>{const q=e.target.value.toLowerCase();document.getElementById("recordsList").innerHTML=recordMarkup((db.records[name]||[]).filter(x=>(x.title+" "+(x.body||"")).toLowerCase().includes(q)),name)};
+ const recordsList=document.getElementById("recordsList");
+ recordsList.onclick=e=>{if(!(e.target instanceof Element))return;const button=e.target.closest("[data-record-action]");if(!button)return;const id=button.dataset.recordId;if(button.dataset.recordAction==="edit")editRecord(name,id);if(button.dataset.recordAction==="delete")deleteRecord(name,id)};
+ document.getElementById("moduleSearch").oninput=e=>{const q=e.target.value.toLowerCase();recordsList.innerHTML=recordMarkup((db.records[name]||[]).filter(x=>(x.title+" "+(x.body||"")).toLowerCase().includes(q)),name)};
 }
-function recordMarkup(rows,name){if(!rows.length)return '<div class="card empty">Belum ada data. Tekan Tambah untuk membuat catatan pertama.</div>';return rows.map(r=>`<article class="card record"><div><strong>${esc(r.title)}</strong><small>${esc(r.body||"")}${r.date?" · "+esc(r.date):""}${r.amount?" · Rp "+Number(r.amount).toLocaleString("id-ID"):""}</small></div><div class="record-actions"><button class="mini" onclick="editRecord('${esc(name)}','${r.id}')">Edit</button><button class="mini danger" onclick="deleteRecord('${esc(name)}','${r.id}')">Hapus</button></div></article>`).join("")}
+function recordMarkup(rows,name){if(!rows.length)return '<div class="card empty">Belum ada data. Tekan Tambah untuk membuat catatan pertama.</div>';return rows.map(r=>`<article class="card record"><div><strong>${esc(r.title)}</strong><small>${esc(r.body||"")}${r.date?" · "+esc(r.date):""}${r.amount?" · Rp "+Number(r.amount).toLocaleString("id-ID"):""}</small></div><div class="record-actions"><button class="mini" data-record-action="edit" data-record-id="${esc(r.id)}">Edit</button><button class="mini danger" data-record-action="delete" data-record-id="${esc(r.id)}">Hapus</button></div></article>`).join("")}
 function editRecord(name,id){
  const old=(db.records[name]||[]).find(x=>x.id===id)||{};
  document.getElementById("modalTitle").textContent=old.id?"Edit data":"Tambah "+name;
@@ -64,7 +66,50 @@ document.getElementById("backupBtn").onclick=backup;
 document.getElementById("restoreBtn").onclick=()=>document.getElementById("restoreFile").click();
 document.getElementById("restoreFile").onchange=restore;
 function backup(){const blob=new Blob([JSON.stringify({...db,backupVersion:1,backupDate:new Date().toISOString()},null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="akira-life-backup-"+new Date().toISOString().slice(0,10)+".json";a.click();URL.revokeObjectURL(a.href);toast("File cadangan dibuat")}
-function restore(e){const file=e.target.files[0];if(!file)return;const reader=new FileReader();reader.onload=()=>{try{const data=JSON.parse(reader.result);if(!data.records||!data.settings)throw Error();if(!confirm("Pulihkan cadangan? Data saat ini akan diganti."))return;db={...blank(),...data};save();toast("Cadangan berhasil dipulihkan")}catch{toast("File cadangan tidak valid")}e.target.value=""};reader.readAsText(file)}
+function isPlainObject(value){return value!==null&&typeof value==="object"&&!Array.isArray(value)}
+function validateBackup(data){
+ if(!isPlainObject(data)||(data.backupVersion!==undefined&&data.backupVersion!==1)||!isPlainObject(data.records)||!isPlainObject(data.settings))return null;
+ const records={};
+ for(const [module,rows] of Object.entries(data.records)){
+  if(!module||module.length>80||["__proto__","constructor","prototype"].includes(module)||!Array.isArray(rows))return null;
+  const ids=new Set();
+  records[module]=[];
+  for(const row of rows){
+   if(!isPlainObject(row)||typeof row.id!=="string"||!row.id||row.id.length>200||ids.has(row.id)||typeof row.title!=="string"||row.title.length>120)return null;
+   if(row.body!==undefined&&typeof row.body!=="string")return null;
+   if(row.date!==undefined&&typeof row.date!=="string")return null;
+   if(row.amount!==undefined&&typeof row.amount!=="string"&&typeof row.amount!=="number")return null;
+   if(row.status!==undefined&&typeof row.status!=="string")return null;
+   if(row.created!==undefined&&(typeof row.created!=="number"||!Number.isFinite(row.created)))return null;
+   ids.add(row.id);
+   records[module].push({id:row.id,title:row.title,body:row.body||"",date:row.date||"",amount:row.amount??"",status:row.status||"Belum Lunas",created:row.created??0});
+  }
+ }
+ const settings=data.settings;
+ if(settings.name!==undefined&&typeof settings.name!=="string")return null;
+ if(settings.banner!==undefined&&typeof settings.banner!=="string")return null;
+ if(settings.dark!==undefined&&typeof settings.dark!=="boolean")return null;
+ if(settings.hidden!==undefined&&(!Array.isArray(settings.hidden)||settings.hidden.some(x=>typeof x!=="string")))return null;
+ if(settings.order!==undefined&&(!Array.isArray(settings.order)||settings.order.some(x=>typeof x!=="string")))return null;
+ if(data.activity!==undefined&&(!Array.isArray(data.activity)||data.activity.some(x=>!isPlainObject(x)||typeof x.title!=="string"||typeof x.module!=="string"||(x.created!==undefined&&(typeof x.created!=="number"||!Number.isFinite(x.created))))))return null;
+ return {...blank(),records,settings:{name:settings.name||"",banner:settings.banner||"default",hidden:settings.hidden||[],order:settings.order||MODULES.map(x=>x[0]),dark:settings.dark||false},activity:(data.activity||[]).map(x=>({title:x.title,module:x.module,created:x.created??0}))};
+}
+function restore(e){
+ const input=e.target,file=input.files[0];if(!file)return;
+ const reader=new FileReader();
+ reader.onload=()=>{
+  let restored;
+  try{const source=reader.result;if(typeof source!=="string")throw new Error("Backup is not text");restored=validateBackup(JSON.parse(source));if(!restored)throw new Error("Backup schema is invalid")}
+  catch(error){console.error("Backup validation failed",error);toast("File cadangan tidak valid");input.value="";return}
+  if(!confirm("Pulihkan cadangan? Data saat ini akan diganti.")){input.value="";return}
+  const previous=db;db=restored;
+  try{save();toast("Cadangan berhasil dipulihkan")}
+  catch(error){db=previous;console.error("Backup restore failed",error);toast("Pemulihan gagal menyimpan data")}
+  input.value="";
+ };
+ reader.onerror=()=>{console.error("Backup file could not be read",reader.error);toast("File cadangan tidak dapat dibaca");input.value=""};
+ reader.readAsText(file);
+}
 document.getElementById("customizeBtn").onclick=customize;
 function customize(){document.getElementById("modalTitle").textContent="Atur Beranda";document.getElementById("modalBody").innerHTML=`<div class="field"><label>Nama sapaan</label><input id="nameSetting" value="${esc(db.settings.name)}" placeholder="Nama kamu"></div><p class="muted">Pilih menu yang ingin ditampilkan.</p>${MODULES.map(x=>`<label style="display:flex;gap:10px;padding:9px 0"><input type="checkbox" data-visible="${esc(x[0])}" ${!db.settings.hidden.includes(x[0])?"checked":""}> ${esc(x[0])}</label>`).join("")}<button class="primary" id="saveCustomize" style="width:100%;margin-top:15px">Simpan pengaturan</button>`;openModal();document.getElementById("saveCustomize").onclick=()=>{db.settings.name=document.getElementById("nameSetting").value;db.settings.hidden=[...document.querySelectorAll("[data-visible]:not(:checked)")].map(x=>x.dataset.visible);save();document.getElementById("greeting").textContent="Halo"+(db.settings.name?", "+db.settings.name:"")+" 👋";closeModal();toast("Beranda diperbarui")}}
 document.getElementById("profileBtn").onclick=profile;
@@ -73,4 +118,4 @@ function profile(){document.getElementById("main").classList.add("hidden");const
 document.querySelector('[data-tab="activity"]').onclick=()=>openModule("Aktivitas");
 document.querySelector('[data-tab="search"]').onclick=()=>{document.getElementById("main").classList.add("hidden");const v=document.getElementById("view");v.classList.remove("hidden");v.innerHTML=`<div class="view-title"><button class="back" id="searchBack">←</button><h1>Pencarian</h1></div><input class="searchbox" id="globalSearch" placeholder="Cari di seluruh AKIRA LIFE..."><div id="searchResults"></div>`;document.getElementById("searchBack").onclick=showHome;document.getElementById("globalSearch").oninput=e=>{const q=e.target.value.toLowerCase();const found=allRecords().filter(x=>(x.title+" "+(x.body||"")+" "+x.module).toLowerCase().includes(q));document.getElementById("searchResults").innerHTML=found.map(x=>`<article class="card"><strong>${esc(x.title)}</strong><small class="muted"> · ${esc(x.module)}</small><p class="muted">${esc(x.body||"")}</p></article>`).join("")}}
 document.querySelectorAll(".nav-item").forEach(b=>{if(b.dataset.tab!=="home"&&b.dataset.tab!=="activity"&&b.dataset.tab!=="search"&&b.dataset.tab!=="profile")b.onclick=showHome});
-if("serviceWorker" in navigator && location.protocol.startsWith("http"))window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));
+if("serviceWorker" in navigator && location.protocol.startsWith("http"))window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(error=>console.error("Service worker registration failed",error)));

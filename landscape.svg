@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" role="img" aria-label="Pemandangan bukit saat senja">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#b9c9c4"/>
+      <stop offset="1" stop-color="#ead3b3"/>
+    </linearGradient>
+    <linearGradient id="hill" x2="0" y2="1">
+      <stop stop-color="#788779"/>
+      <stop offset="1" stop-color="#45584f"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h1200v420H0z"/>
+  <circle cx="900" cy="125" r="52" fill="#f3dfb9" opacity=".9"/>
+  <path fill="#9aa89a" d="m0 275 170-90 150 72 185-112 190 139 175-92 170 96 160-80v212H0z"/>
+  <path fill="url(#hill)" d="m0 310 180-64 170 91 194-89 208 95 180-91 268 78v90H0z"/>
+  <path fill="#354a43" d="m0 354 211-53 164 68 205-42 215 54 189-67 216 50v56H0z"/>
+</svg>

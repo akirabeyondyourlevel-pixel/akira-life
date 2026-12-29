@@ -1,5 +1,66 @@
-const CACHE="akira-life-lite-v1";
-const ASSETS=["./","./index.html","./style.css","./app.js","./manifest.webmanifest","./icons/icon-192.png","./icons/icon-512.png"];
-self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS))));
-self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k))))));
-self.addEventListener("fetch",e=>{if(e.request.method!=="GET")return;e.respondWith(caches.match(e.request).then(cached=>cached||fetch(e.request).then(r=>{const copy=r.clone();caches.open(CACHE).then(c=>c.put(e.request,copy));return r}).catch(()=>caches.match("./index.html"))))});
+const CACHE_PREFIX = "akira-life-shell-";
+const CACHE_NAME = `${CACHE_PREFIX}v2`;
+const APP_ROOT = new URL("./", self.registration.scope);
+const APP_INDEX = new URL("./index.html", APP_ROOT).href;
+const ASSETS = [
+  APP_INDEX,
+  new URL("./style.css", APP_ROOT).href,
+  new URL("./app.js", APP_ROOT).href,
+  new URL("./manifest.webmanifest", APP_ROOT).href,
+  new URL("./icon-192.png", APP_ROOT).href,
+  new URL("./icon-512.png", APP_ROOT).href,
+  new URL("./landscape.svg", APP_ROOT).href
+];
+
+self.addEventListener("install", event => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    for (const asset of ASSETS) {
+      const response = await fetch(asset, { cache: "reload" });
+      if (!response.ok) throw new Error(`Failed to precache ${asset}: ${response.status}`);
+      await cache.put(asset, response);
+    }
+  })());
+});
+
+self.addEventListener("activate", event => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys
+      .filter(key => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+      .map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener("fetch", event => {
+  const request = event.request;
+  const url = new URL(request.url);
+  const scopePath = new URL(self.registration.scope).pathname;
+
+  if (request.method !== "GET" || url.origin !== self.location.origin ||
+      !url.pathname.startsWith(scopePath)) return;
+
+  if (request.mode === "navigate") {
+    event.respondWith(fetch(request).catch(async () => {
+      const cached = await caches.match(APP_INDEX);
+      if (cached) return cached;
+      return new Response("AKIRA LIFE is unavailable offline.", {
+        status: 503,
+        headers: { "Content-Type": "text/plain; charset=utf-8" }
+      });
+    }));
+    return;
+  }
+
+  event.respondWith((async () => {
+    const cached = await caches.match(request);
+    if (cached) return cached;
+    const response = await fetch(request);
+    if (response.ok && response.type === "basic") {
+      const cache = await caches.open(CACHE_NAME);
+      await cache.put(request, response.clone());
+    }
+    return response;
+  })());
+});
