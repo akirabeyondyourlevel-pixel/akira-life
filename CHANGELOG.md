@@ -1,7 +1,14 @@
 # Changelog
 
-## Unreleased — Modul 1: Personal Vault
+## Unreleased — Modul 2: Documents
 
+- Implementasikan Documents dengan upload lokal ke IndexedDB melalui Core media API; file tersimpan sebagai Blob dan tidak dikirim ke layanan eksternal.
+- Tambahkan validasi format PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, TXT, dan gambar umum; deteksi signature dasar untuk file rusak/tidak sesuai ekstensi.
+- Tambahkan preview browser-native PDF/gambar, preview teks, unduh untuk format Office, rename, edit kategori/folder, detail, pencarian, sorting, dan grid/list.
+- Tambahkan pengelolaan kategori serta folder bertingkat dengan perlindungan penghapusan berbasis relasi Core.
+- Integrasikan navigasi dashboard, quick-add, pencarian global dokumen, dan precache service worker.
+- Tambahkan pengujian upload Blob, reopen persistence, preview, error/quota, rename/move, kategori/folder, hapus, dan backup/restore isi file.
+- Personal Vault tetap menggunakan record terenkripsi Core untuk isi dan konfigurasi.
 - Implementasikan UI Personal Vault dengan kategori bawaan Identitas, NIK, NPWP, Rekening Bank, Kartu, Token Listrik, WiFi, E-money, Cicilan, dan Lainnya.
 - Tambahkan form dinamis per jenis data; kategori dan jenis data kustom tersimpan terenkripsi.
 - Tambahkan tambah/edit/hapus, detail dengan nilai rahasia tersembunyi, pencarian lokal Vault, favorit, dan salin informasi.
@@ -14,4 +21,4 @@
 - Tambahkan backup mandiri `.akirabackup` terenkripsi per chunk dengan validasi versi/integritas dan restore atomik termasuk Blob media.
 - Integrasikan UI CRUD lama dengan IndexedDB, input kata sandi bertipe password, migrasi otomatis, backup/restore terenkripsi, status kuota, dan kunci Vault.
 - Tambahkan pengujian Core/Vault/PWA menggunakan Node test runner dan fake-indexeddb; perbarui dokumentasi.
-- Belum termasuk: UI khusus 11 modul lainnya, pengujian browser native, dan verifikasi deployment GitHub Pages.
+- Belum termasuk: UI khusus 10 modul lainnya, pengujian browser native, dan verifikasi deployment GitHub Pages.

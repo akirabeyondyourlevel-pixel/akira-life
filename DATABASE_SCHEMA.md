@@ -17,7 +17,7 @@ Semua entitas memakai keyPath `id` kecuali `settings`, `appMeta`, dan `vaultMeta
 | `vaultMeta` | Salt/KDF params dan wrapped DEK/recovery key; bukan kata sandi atau key plaintext | — |
 | `categories` | Kategori kustom per modul | `byModule`, `byName` |
 | `folders` | Folder/hierarki folder | `byModule`, `byParentId`, `byName` |
-| `documents` | Metadata dokumen dan referensi media/folder/kategori | `byFolder`, `byCategory`, `byName`, `byUpdatedAt` |
+| `documents` | Metadata dokumen (nama, mediaId, ukuran, MIME, ekstensi, tanggal upload) dan referensi folder/kategori | `byFolder`, `byCategory`, `byName`, `byUpdatedAt` |
 | `contacts` | Kontak, kategori, favorit, referensi foto | `byName`, `byCategory`, `byFavorite` |
 | `familyMembers` | Identitas anggota keluarga/cabang | `byName`, `byBranch` |
 | `familyRelations` | Relasi parent/spouse antaranggota | `byFromId`, `byToId`, `byType` |
@@ -44,6 +44,7 @@ Store khusus modul sudah tersedia sebagai struktur/API, tetapi tidak seluruhnya 
 - `settings` menyimpan `{key:"app",value:{name,banner,hidden,order,dark,language}}`.
 - `vaultMeta` menyimpan salt, jumlah iterasi PBKDF2, wrapped DEK dengan kata sandi, dan wrapped DEK dengan recovery key.
 - `media` menyimpan `{id,name,mimeType,size,blob,ownerStore,ownerId,albumId,createdAt,updatedAt}`. Blob tetap Blob, tidak dikonversi ke base64.
+- Dokumen menyimpan Blob di store `media`, dengan `ownerStore: "documents"` dan `ownerId` yang merujuk ke metadata `documents`; row dokumen memegang `mediaId`. Semua bagian masuk backup yang sama.
 - Data pembayaran menggunakan integer rupiah aman (`Number.isSafeInteger`) dan `accountType` (`debt`/`receivable`) + `accountId`.
 
 ## API dan integritas
@@ -52,7 +53,7 @@ Core API: `records.get/list/put/delete`, `entities.get/list/put/delete`, `media.
 
 Relasi keluarga memerlukan anggota yang ada, menolak self-link, duplikasi spouse/parent, dan siklus parent. Folder memerlukan parent yang ada dan menolak siklus. Payment dan produk/pengeluaran/aset brand memeriksa owner dalam transaksi bersama. Penghapusan kategori/folder/brand/album/orang/akun yang masih direferensikan ditolak.
 
-File media ditulis sebagai Blob dan dapat dihubungkan ke owner dalam satu transaksi. Restore memeriksa daftar seluruh store, key unik, relasi keluarga/pembayaran/brand/folder/kategori/media, dan integritas Vault sebelum transaksi penggantian.
+File media ditulis sebagai Blob dan dapat dihubungkan ke owner dalam satu transaksi. Restore memeriksa daftar seluruh store, key unik, relasi keluarga/pembayaran/brand/folder/kategori/media, dan integritas Vault sebelum transaksi penggantian. Modul Documents memvalidasi mediaId/owner saat membaca dan menghapus file lewat Core API agar aturan referensi tetap berlaku.
 
 ## Migrasi dan pemulihan
 

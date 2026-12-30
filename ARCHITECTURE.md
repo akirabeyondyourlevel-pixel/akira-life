@@ -2,7 +2,7 @@
 
 ## Status implementasi
 
-Core System berjalan di browser dan tidak memerlukan backend/CDN. `core.js` menyediakan IndexedDB, migrasi, penyimpanan entitas dan Blob, enkripsi Vault, pencarian dasar, serta backup/restore. `app.js` memakai Core API; fallback penyimpanan utama ke localStorage tidak ada. UI menu selain Vault masih generik dan belum memakai seluruh store/domain API.
+Core System berjalan di browser dan tidak memerlukan backend/CDN. `core.js` menyediakan IndexedDB, migrasi, penyimpanan entitas dan Blob, enkripsi Vault, pencarian dasar, serta backup/restore. `app.js` memakai Core API; fallback penyimpanan utama ke localStorage tidak ada. UI khusus tersedia untuk Vault dan Documents; menu lainnya masih generik.
 
 ## Lapisan aplikasi
 
@@ -34,6 +34,14 @@ Store `records` menyimpan record generik untuk UI yang sudah ada. Store khusus e
 - Kategori bawaan: Identitas, NIK, NPWP, Rekening Bank, Kartu, Token Listrik, WiFi, E-money, Cicilan, dan Lainnya. Jenis data menentukan field dan tipe input; jenis kustom menambahkan field teks buatan pengguna.
 - Pembukaan Vault meminta passphrase lokal yang membuka DEK Core, bukan autentikasi server atau biometrik. Recovery key Core tetap tersedia untuk pemulihan akses.
 
+## Documents
+
+- `documents.js` menyimpan metadata pada object store `documents`, kategori/folder pada store Core yang sudah ada, dan konten file sebagai Blob lewat `media.put`. Tidak ada database kedua, base64, server, atau layanan file eksternal.
+- Upload menerima PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, TXT, serta gambar PNG/JPEG/GIF/WebP/BMP/SVG/AVIF/TIFF. Ekstensi dan signature awal diperiksa; file yang tidak dikenal atau header-nya tidak cocok ditolak sebelum disimpan.
+- Preview memakai browser untuk PDF/gambar, menampilkan TXT/SVG sebagai teks (SVG tidak dieksekusi), dan membatasi teks pratinjau sampai 1 MiB. Format Office diunduh untuk dibuka dengan aplikasi yang sesuai karena tidak ada parser/runtime eksternal.
+- Metadata menyimpan nama, ukuran, MIME, ekstensi, waktu upload, kategori, folder, dan ID media. Media terhubung ke owner `documents`; rename menyelaraskan nama metadata, dan hapus melepas referensi dengan rollback jika langkah penghapusan gagal.
+- Backup Core sudah mencakup store dokumen dan Blob media; validasi restore memeriksa referensi sebelum transaksi atomik.
+
 Data modul lain **belum dienkripsi saat tersimpan di perangkat**. Backup penuh dienkripsi, tetapi jangan menganggap semua object store telah dienkripsi at-rest.
 
 ## Backup dan restore
@@ -52,6 +60,6 @@ Data hanya tersedia dalam browser/profile perangkat tersebut; tidak ada sinkroni
 
 ## PWA dan GitHub Pages
 
-Manifest dan asset memakai URL relatif; service worker hanya mengintersep GET same-origin di scope. Shell cache mencakup `core.js`, `vault.js`, dan aset lokal, navigasi memakai network-first dengan `index.html` sebagai fallback offline. Cache versi lama dibersihkan hanya jika memakai prefix AKIRA LIFE. IndexedDB tidak dihapus saat service worker diperbarui.
+Manifest dan asset memakai URL relatif; service worker hanya mengintersep GET same-origin di scope. Shell cache mencakup `core.js`, `vault.js`, `documents.js`, dan aset lokal, navigasi memakai network-first dengan `index.html` sebagai fallback offline. Cache versi lama dibersihkan hanya jika memakai prefix AKIRA LIFE. IndexedDB tidak dihapus saat service worker diperbarui.
 
 PWA beroperasi pada HTTPS/localhost; installability dan persistence bergantung browser. Service worker maupun IndexedDB tidak dapat bekerja pada akses `file://`.

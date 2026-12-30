@@ -7,6 +7,7 @@ const LEGACY_KEY = "akira-life-lite-v1";
 const PRIVATE_MODULE = "Data Pribadi";
 const storage = globalThis.AkiraCore;
 const vaultService = globalThis.AkiraVault && storage ? globalThis.AkiraVault.create(storage) : null;
+const documentsService = globalThis.AkiraDocuments && storage ? globalThis.AkiraDocuments.create(storage) : null;
 const blank = () => ({
   records: {},
   settings: { name: "", banner: "default", hidden: [], order: MODULES.map(item => item[0]), dark: false, language: "id" },
@@ -16,6 +17,13 @@ let db = blank();
 let activeModule = null;
 let vaultRows = [];
 let vaultConfig = null;
+let documentRows = [];
+let documentCategories = [];
+let documentFolders = [];
+let documentViewMode = "list";
+let documentSortBy = "uploadedAt";
+let documentSortDirection = "desc";
+let activeDocumentUrl = null;
 let booting = false;
 let isReady = false;
 
@@ -646,11 +654,538 @@ async function manageVaultCategories() {
   }
 }
 
+function formatFileSize(bytes) {
+  const size = Number(bytes);
+  if (!Number.isFinite(size) || size < 0) return "Ukuran tidak diketahui";
+  if (size < 1024) return `${size} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let value = size / 1024;
+  let unitIndex = 0;
+  while (value >= 1024 && unitIndex < units.length - 1) {
+    value /= 1024;
+    unitIndex++;
+  }
+  return `${new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1 }).format(value)} ${units[unitIndex]}`;
+}
+
+function formatDocumentDate(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Tanggal tidak diketahui" :
+    new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric" }).format(date);
+}
+
+function documentFolderPath(folder) {
+  const names = [folder.name];
+  let parentId = folder.parentId;
+  const visited = new Set([folder.id]);
+  while (parentId && !visited.has(parentId)) {
+    visited.add(parentId);
+    const parent = documentFolders.find(item => item.id === parentId);
+    if (!parent) break;
+    names.unshift(parent.name);
+    parentId = parent.parentId;
+  }
+  return names.join(" / ");
+}
+
+async function refreshDocuments() {
+  [documentCategories, documentFolders, documentRows] = await Promise.all([
+    documentsService.categories(),
+    documentsService.folders(),
+    documentsService.list({ sortBy: documentSortBy, direction: documentSortDirection })
+  ]);
+  const categoryFilter = document.getElementById("documentsCategoryFilter");
+  if (categoryFilter) {
+    const selected = categoryFilter.value;
+    categoryFilter.innerHTML = `<option value="">Semua kategori</option>${documentCategories.map(category => `<option value="${esc(category.id)}">${esc(category.name)}</option>`).join("")}`;
+    if (documentCategories.some(category => category.id === selected)) categoryFilter.value = selected;
+  }
+  const folderFilter = document.getElementById("documentsFolderFilter");
+  if (folderFilter) {
+    const selected = folderFilter.value;
+    folderFilter.innerHTML = `<option value="">Semua folder</option><option value="__root__">Tanpa folder</option>${documentFolders.map(folder => `<option value="${esc(folder.id)}">${esc(documentFolderPath(folder))}</option>`).join("")}`;
+    if (selected === "__root__" || documentFolders.some(folder => folder.id === selected)) folderFilter.value = selected;
+  }
+}
+
+function documentCategoryOptions(selected = "") {
+  return `<option value="">Tanpa kategori</option>${documentCategories.map(category =>
+    `<option value="${esc(category.id)}" ${category.id === selected ? "selected" : ""}>${esc(category.name)}</option>`
+  ).join("")}`;
+}
+
+function documentFolderOptions(selected = "", includeRoot = true) {
+  return `${includeRoot ? '<option value="">Tanpa folder</option>' : ""}${documentFolders.map(folder =>
+    `<option value="${esc(folder.id)}" ${folder.id === selected ? "selected" : ""}>${esc(documentFolderPath(folder))}</option>`
+  ).join("")}`;
+}
+
+async function openDocuments(options = {}) {
+  if (!isReady) return;
+  try {
+    if (!documentsService) throw new Error("Core System dokumen tidak tersedia.");
+    await refreshDocuments();
+    activeModule = "Dokumen";
+    document.getElementById("main").classList.add("hidden");
+    const view = document.getElementById("view");
+    view.classList.remove("hidden");
+    document.querySelectorAll(".nav-item").forEach(button => button.classList.remove("active"));
+    view.innerHTML = `<div class="view-title"><button class="back" id="documentsBack">←</button><h1>Dokumen</h1></div>
+      <div class="documents-toolbar">
+        <input class="searchbox" id="documentsSearch" type="search" placeholder="Cari nama atau kategori…" aria-label="Cari dokumen">
+        <select class="searchbox" id="documentsCategoryFilter" aria-label="Filter kategori"><option value="">Semua kategori</option>${documentCategories.map(category => `<option value="${esc(category.id)}">${esc(category.name)}</option>`).join("")}</select>
+        <select class="searchbox" id="documentsFolderFilter" aria-label="Filter folder"><option value="">Semua folder</option><option value="__root__">Tanpa folder</option>${documentFolders.map(folder => `<option value="${esc(folder.id)}">${esc(documentFolderPath(folder))}</option>`).join("")}</select>
+      </div>
+      <div class="documents-toolbar document-actions-toolbar">
+        <label class="sort-control">Urutkan<select class="searchbox" id="documentsSort"><option value="uploadedAt">Tanggal upload</option><option value="name">Nama</option><option value="size">Ukuran</option></select></label>
+        <button class="secondary" id="documentsDirection" aria-label="Urutan menurun">↓</button>
+        <div class="view-toggle" aria-label="Tampilan dokumen">
+          <button class="mini ${documentViewMode === "grid" ? "selected" : ""}" data-doc-view="grid" aria-pressed="${documentViewMode === "grid"}">▦ Grid</button>
+          <button class="mini ${documentViewMode === "list" ? "selected" : ""}" data-doc-view="list" aria-pressed="${documentViewMode === "list"}">☷ List</button>
+        </div>
+      </div>
+      <div class="action-row document-main-actions">
+        <button class="primary" id="uploadDocument">＋ Upload dokumen</button>
+        <button class="secondary" id="manageDocumentFolders">Folder</button>
+        <button class="secondary" id="manageDocumentCategories">Kategori</button>
+      </div>
+      <div id="documentsList" aria-live="polite"></div>`;
+    document.getElementById("documentsBack").onclick = showHome;
+    document.getElementById("documentsSearch").oninput = () => void drawDocuments();
+    document.getElementById("documentsCategoryFilter").onchange = () => void drawDocuments();
+    document.getElementById("documentsFolderFilter").onchange = () => void drawDocuments();
+    document.getElementById("documentsSort").value = documentSortBy;
+    document.getElementById("documentsSort").onchange = event => {
+      documentSortBy = event.target.value;
+      void drawDocuments();
+    };
+    document.getElementById("documentsDirection").textContent = documentSortDirection === "asc" ? "↑" : "↓";
+    document.getElementById("documentsDirection").onclick = event => {
+      documentSortDirection = documentSortDirection === "asc" ? "desc" : "asc";
+      event.currentTarget.textContent = documentSortDirection === "asc" ? "↑" : "↓";
+      void drawDocuments();
+    };
+    view.querySelectorAll("[data-doc-view]").forEach(button => {
+      button.onclick = () => {
+        documentViewMode = button.dataset.docView;
+        view.querySelectorAll("[data-doc-view]").forEach(item => {
+          const selected = item.dataset.docView === documentViewMode;
+          item.classList.toggle("selected", selected);
+          item.setAttribute("aria-pressed", String(selected));
+        });
+        void drawDocuments();
+      };
+    });
+    document.getElementById("uploadDocument").onclick = () => void openDocumentUpload();
+    document.getElementById("manageDocumentFolders").onclick = () => void manageDocumentMetadata("folders");
+    document.getElementById("manageDocumentCategories").onclick = () => void manageDocumentMetadata("categories");
+    document.getElementById("documentsList").onclick = event => {
+      if (!(event.target instanceof Element)) return;
+      const button = event.target.closest("[data-document-action]");
+      if (!button) return;
+      const { documentAction: action, documentId } = button.dataset;
+      if (action === "upload") void openDocumentUpload();
+      if (action === "detail") void showDocumentDetail(documentId);
+      if (action === "preview") void showDocumentPreview(documentId);
+      if (action === "download") void downloadDocument(documentId);
+      if (action === "edit") void editDocumentInfo(documentId);
+      if (action === "delete") void deleteDocument(documentId);
+    };
+    await drawDocuments();
+    if (options.documentId) await showDocumentDetail(options.documentId);
+  } catch (error) {
+    reportError(error);
+    document.getElementById("main").classList.add("hidden");
+    const view = document.getElementById("view");
+    view.classList.remove("hidden");
+    view.innerHTML = `<div class="card error-state"><strong>Dokumen belum dapat dibuka</strong><p>${esc(error?.message || "Terjadi kesalahan saat membaca dokumen.")}</p><button class="primary" id="retryDocuments">Coba lagi</button></div>`;
+    document.getElementById("retryDocuments").onclick = () => void openDocuments(options);
+  }
+}
+
+async function drawDocuments() {
+  const list = document.getElementById("documentsList");
+  if (!list) return;
+  try {
+    const rows = await documentsService.list({
+      query: document.getElementById("documentsSearch").value,
+      categoryId: document.getElementById("documentsCategoryFilter").value,
+      folderId: document.getElementById("documentsFolderFilter").value,
+      sortBy: documentSortBy,
+      direction: documentSortDirection
+    });
+    documentRows = rows;
+    if (!rows.length) {
+      const hasAnyDocuments = (await documentsService.list()).length > 0;
+      list.innerHTML = `<div class="card empty-state"><span class="empty-state-icon">▤</span><strong>${hasAnyDocuments ? "Tidak ada dokumen yang cocok" : "Belum ada dokumen"}</strong><p>${hasAnyDocuments ? "Ubah pencarian atau filter, atau pilih Upload dokumen." : "Upload PDF, Office, teks, atau gambar untuk menyimpan dokumen di perangkat ini."}</p>${hasAnyDocuments ? "" : '<button class="primary" data-document-action="upload">Upload dokumen</button>'}</div>`;
+      return;
+    }
+    const articles = rows.map(item => `<article class="card document-card">
+      <button class="document-name" data-document-action="detail" data-document-id="${esc(item.id)}">
+        <span class="document-file-icon document-ext-${esc(item.extension)}">${esc(item.extension.toUpperCase())}</span>
+        <span class="document-name-text"><strong>${esc(item.name)}</strong><small>${esc(item.categoryName || "Tanpa kategori")} · ${esc(item.folderName || "Tanpa folder")}</small></span>
+      </button>
+      <div class="document-meta"><span>${formatFileSize(item.size)}</span><span>${esc(item.extension.toUpperCase())}</span><span>${formatDocumentDate(item.uploadedAt || item.createdAt)}</span></div>
+      <div class="document-card-actions">
+        <button class="mini" data-document-action="preview" data-document-id="${esc(item.id)}">Pratinjau</button>
+        <button class="mini" data-document-action="download" data-document-id="${esc(item.id)}">Unduh</button>
+        <button class="mini" data-document-action="edit" data-document-id="${esc(item.id)}">Edit</button>
+        <button class="mini danger" data-document-action="delete" data-document-id="${esc(item.id)}">Hapus</button>
+      </div>
+    </article>`).join("");
+    list.innerHTML = documentViewMode === "grid" ? `<div class="document-grid">${articles}</div>` : `<div class="document-list">${articles}</div>`;
+  } catch (error) {
+    reportError(error);
+    list.innerHTML = `<div class="card error-state"><strong>Dokumen gagal dimuat</strong><p>${esc(error?.message || "Penyimpanan tidak dapat dibaca.")}</p><button class="secondary" id="retryDocumentList">Coba lagi</button></div>`;
+    document.getElementById("retryDocumentList").onclick = () => void drawDocuments();
+  }
+}
+
+async function openDocumentUpload() {
+  try {
+    await refreshDocuments();
+    const accepted = documentsService.EXTENSIONS.map(extension => `.${extension}`).join(",");
+    document.getElementById("modalTitle").textContent = "Upload dokumen";
+    document.getElementById("modalBody").innerHTML = `<form id="documentUploadForm">
+      <p class="muted">File disimpan sebagai Blob di IndexedDB pada perangkat ini. Tidak ada unggah ke server.</p>
+      <div class="field"><label for="documentFiles">Pilih file</label><input id="documentFiles" type="file" accept="${esc(accepted)}" multiple required></div>
+      <div class="field"><label for="uploadCategory">Kategori</label><select id="uploadCategory">${documentCategoryOptions()}</select></div>
+      <div class="field"><label for="uploadFolder">Folder</label><select id="uploadFolder">${documentFolderOptions()}</select></div>
+      <div id="documentUploadStatus" class="muted" role="status"></div>
+      <div class="action-row"><button class="primary" id="submitDocumentUpload" type="submit">Simpan di perangkat</button><button class="secondary" type="button" id="cancelDocumentUpload">Batal</button></div>
+    </form>`;
+    openModal();
+    document.getElementById("cancelDocumentUpload").onclick = closeModal;
+    document.getElementById("documentUploadForm").onsubmit = async event => {
+      event.preventDefault();
+      const files = [...document.getElementById("documentFiles").files];
+      if (!files.length) return;
+      const submit = document.getElementById("submitDocumentUpload");
+      const status = document.getElementById("documentUploadStatus");
+      submit.disabled = true;
+      submit.textContent = "Menyimpan…";
+      status.textContent = `Menyimpan ${files.length} file ke IndexedDB…`;
+      const failures = [];
+      let saved = 0;
+      for (const file of files) {
+        try {
+          await documentsService.upload(file, {
+            categoryId: document.getElementById("uploadCategory").value,
+            folderId: document.getElementById("uploadFolder").value
+          });
+          saved++;
+        } catch (error) {
+          console.error("Document upload failed", { name: file.name, error });
+          failures.push(`${file.name}: ${error?.message || "Upload gagal."}`);
+        }
+      }
+      document.getElementById("documentFiles").value = "";
+      try {
+        await refreshDocuments();
+        await drawDocuments();
+        renderHome();
+      } catch (error) {
+        reportError(error);
+      }
+      submit.disabled = false;
+      submit.textContent = "Simpan di perangkat";
+      if (failures.length) {
+        status.className = "document-upload-errors";
+        status.textContent = `${saved} file tersimpan. ${failures.join(" | ")}`;
+      } else {
+        closeModal();
+        toast(`${saved} dokumen tersimpan permanen di perangkat.`);
+      }
+    };
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function downloadDocument(documentId) {
+  try {
+    const file = await documentsService.getFile(documentId);
+    if (!file) return;
+    const blob = file.blob.type === file.mimeType ? file.blob : new Blob([file.blob], { type: file.mimeType });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = file.document.name;
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    toast("Dokumen siap diunduh.");
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function showDocumentPreview(documentId) {
+  try {
+    closeModal();
+    const file = await documentsService.preview(documentId);
+    if (!file) throw new Error("Dokumen tidak ditemukan.");
+    document.getElementById("modalTitle").textContent = file.document.name;
+    const metadata = `<p class="muted">${esc(file.mimeType)} · ${formatFileSize(file.document.size)}</p>`;
+    const actions = `<div class="action-row"><button class="primary" id="downloadPreviewDocument">Unduh dokumen</button><button class="secondary" id="closeDocumentPreview">Tutup</button></div>`;
+    const body = document.getElementById("modalBody");
+    body.innerHTML = metadata;
+    if (file.kind === "text") {
+      const previewText = document.createElement("pre");
+      previewText.className = "document-text-preview";
+      previewText.textContent = file.text;
+      body.append(previewText);
+      if (file.truncated) {
+        const note = document.createElement("p");
+        note.className = "muted";
+        note.textContent = "Pratinjau dibatasi pada 1 MB pertama. Unduh untuk membaca seluruh file.";
+        body.append(note);
+      }
+    } else if (file.kind === "image" || file.kind === "pdf") {
+      const displayBlob = file.blob.type === file.mimeType ? file.blob : new Blob([file.blob], { type: file.mimeType });
+      activeDocumentUrl = URL.createObjectURL(displayBlob);
+      if (file.kind === "image") {
+        const image = document.createElement("img");
+        image.className = "document-image-preview";
+        image.alt = file.document.name;
+        image.src = activeDocumentUrl;
+        image.onerror = () => {
+          const errorMessage = document.getElementById("documentPreviewError");
+          if (errorMessage) errorMessage.textContent = "Browser tidak dapat membaca gambar ini. Coba unduh untuk memeriksa file.";
+        };
+        body.append(image);
+        const errorMessage = document.createElement("p");
+        errorMessage.id = "documentPreviewError";
+        errorMessage.className = "document-preview-error";
+        body.append(errorMessage);
+      } else {
+        const frame = document.createElement("iframe");
+        frame.className = "document-pdf-preview";
+        frame.title = `Pratinjau ${file.document.name}`;
+        frame.src = activeDocumentUrl;
+        body.append(frame);
+        const note = document.createElement("p");
+        note.className = "muted";
+        note.textContent = "Jika pratinjau PDF tidak muncul, unduh file untuk membukanya.";
+        body.append(note);
+      }
+    } else {
+      const note = document.createElement("p");
+      note.className = "document-preview-unavailable";
+      note.textContent = "Browser tidak dapat menampilkan pratinjau format ini. Dokumen tetap tersimpan; unduh untuk membukanya dengan aplikasi yang sesuai.";
+      body.append(note);
+    }
+    body.insertAdjacentHTML("beforeend", actions);
+    document.getElementById("downloadPreviewDocument").onclick = () => void downloadDocument(documentId);
+    document.getElementById("closeDocumentPreview").onclick = closeModal;
+    openModal();
+  } catch (error) {
+    reportError(error);
+    closeModal();
+    document.getElementById("modalTitle").textContent = "Pratinjau gagal";
+    document.getElementById("modalBody").innerHTML = `<div class="error-state"><strong>Dokumen tidak dapat dipratinjau</strong><p>${esc(error?.message || "File tidak dapat dibaca.")}</p><button class="secondary" id="closePreviewError">Tutup</button></div>`;
+    document.getElementById("closePreviewError").onclick = closeModal;
+    openModal();
+  }
+}
+
+async function showDocumentDetail(documentId) {
+  try {
+    const documentRecord = await documentsService.get(documentId);
+    if (!documentRecord) throw new Error("Dokumen tidak ditemukan.");
+    const category = documentCategories.find(item => item.id === documentRecord.categoryId)?.name || "Tanpa kategori";
+    const folder = documentFolders.find(item => item.id === documentRecord.folderId);
+    document.getElementById("modalTitle").textContent = documentRecord.name;
+    document.getElementById("modalBody").innerHTML = `<div class="document-detail">
+      <div><small>Format</small><strong>${esc(documentRecord.extension.toUpperCase())} · ${esc(documentRecord.mimeType)}</strong></div>
+      <div><small>Ukuran</small><strong>${formatFileSize(documentRecord.size)}</strong></div>
+      <div><small>Tanggal upload</small><strong>${formatDocumentDate(documentRecord.uploadedAt || documentRecord.createdAt)}</strong></div>
+      <div><small>Kategori</small><strong>${esc(category)}</strong></div>
+      <div><small>Folder</small><strong>${esc(folder ? documentFolderPath(folder) : "Tanpa folder")}</strong></div>
+    </div><div class="action-row document-detail-actions">
+      <button class="primary" id="previewDocumentDetail">Pratinjau</button>
+      <button class="secondary" id="downloadDocumentDetail">Unduh</button>
+      <button class="secondary" id="editDocumentDetail">Edit info</button>
+      <button class="secondary" id="closeDocumentDetail">Tutup</button>
+    </div>`;
+    document.getElementById("previewDocumentDetail").onclick = () => void showDocumentPreview(documentId);
+    document.getElementById("downloadDocumentDetail").onclick = () => void downloadDocument(documentId);
+    document.getElementById("editDocumentDetail").onclick = () => void editDocumentInfo(documentId);
+    document.getElementById("closeDocumentDetail").onclick = closeModal;
+    openModal();
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function editDocumentInfo(documentId) {
+  try {
+    const documentRecord = await documentsService.get(documentId);
+    if (!documentRecord) throw new Error("Dokumen tidak ditemukan.");
+    document.getElementById("modalTitle").textContent = "Edit informasi dokumen";
+    document.getElementById("modalBody").innerHTML = `<form id="editDocumentForm">
+      <div class="field"><label for="editDocumentName">Nama file</label><input id="editDocumentName" maxlength="255" required value="${esc(documentRecord.name)}"><small class="muted">Ekstensi .${esc(documentRecord.extension)} dipertahankan.</small></div>
+      <div class="field"><label for="editDocumentCategory">Kategori</label><select id="editDocumentCategory">${documentCategoryOptions(documentRecord.categoryId)}</select></div>
+      <div class="field"><label for="editDocumentFolder">Folder</label><select id="editDocumentFolder">${documentFolderOptions(documentRecord.folderId)}</select></div>
+      <div class="action-row"><button class="primary" type="submit">Simpan perubahan</button><button class="secondary" type="button" id="cancelDocumentEdit">Batal</button></div>
+    </form>`;
+    openModal();
+    document.getElementById("cancelDocumentEdit").onclick = closeModal;
+    document.getElementById("editDocumentForm").onsubmit = async event => {
+      event.preventDefault();
+      try {
+        await documentsService.update(documentId, {
+          name: document.getElementById("editDocumentName").value,
+          categoryId: document.getElementById("editDocumentCategory").value,
+          folderId: document.getElementById("editDocumentFolder").value
+        });
+        await refreshDocuments();
+        closeModal();
+        await drawDocuments();
+        toast("Informasi dokumen diperbarui.");
+      } catch (error) {
+        reportError(error);
+      }
+    };
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function deleteDocument(documentId) {
+  const item = documentRows.find(row => row.id === documentId);
+  if (!confirm(`Hapus dokumen${item ? ` “${item.name}”` : ""} secara permanen? File Blob juga akan dihapus.`)) return;
+  try {
+    await documentsService.delete(documentId);
+    await refreshDocuments();
+    await drawDocuments();
+    renderHome();
+    toast("Dokumen dan file tersimpan dihapus.");
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function documentNameForm(title, label, value, onSave) {
+  document.getElementById("modalTitle").textContent = title;
+  document.getElementById("modalBody").innerHTML = `<form id="documentNameForm"><div class="field"><label for="documentNameInput">${esc(label)}</label><input id="documentNameInput" maxlength="255" required value="${esc(value)}"></div><div class="action-row"><button class="primary" type="submit">Simpan</button><button class="secondary" type="button" id="cancelDocumentName">Batal</button></div></form>`;
+  openModal();
+  document.getElementById("cancelDocumentName").onclick = closeModal;
+  document.getElementById("documentNameForm").onsubmit = async event => {
+    event.preventDefault();
+    try {
+      await onSave(document.getElementById("documentNameInput").value);
+    } catch (error) {
+      reportError(error);
+    }
+  };
+}
+
+async function manageDocumentMetadata(section = "folders") {
+  try {
+    await refreshDocuments();
+    const categoryRows = documentCategories.map(category => `<div class="metadata-row"><span>${esc(category.name)}</span><span><button class="mini" data-category-rename="${esc(category.id)}">Ubah nama</button><button class="mini danger" data-category-delete="${esc(category.id)}">Hapus</button></span></div>`).join("") || '<p class="empty">Belum ada kategori.</p>';
+    const folderRows = documentFolders.map(folder => `<div class="metadata-row"><span>${esc(documentFolderPath(folder))}</span><span><button class="mini" data-folder-rename="${esc(folder.id)}">Ubah nama</button><button class="mini danger" data-folder-delete="${esc(folder.id)}">Hapus</button></span></div>`).join("") || '<p class="empty">Belum ada folder.</p>';
+    document.getElementById("modalTitle").textContent = "Kelola folder & kategori";
+    document.getElementById("modalBody").innerHTML = `<section class="document-manager-section ${section === "categories" ? "manager-focus" : ""}">
+      <h3>Kategori</h3>${categoryRows}
+      <form id="newDocumentCategory"><div class="field"><label for="newDocumentCategoryName">Kategori baru</label><input id="newDocumentCategoryName" maxlength="100" required></div><button class="secondary" type="submit">Tambah kategori</button></form>
+    </section>
+    <section class="document-manager-section ${section === "folders" ? "manager-focus" : ""}">
+      <h3>Folder</h3>${folderRows}
+      <form id="newDocumentFolder"><div class="field"><label for="newDocumentFolderName">Folder baru</label><input id="newDocumentFolderName" maxlength="100" required></div>
+        <div class="field"><label for="newDocumentFolderParent">Folder induk</label><select id="newDocumentFolderParent"><option value="">Folder utama</option>${documentFolders.map(folder => `<option value="${esc(folder.id)}">${esc(documentFolderPath(folder))}</option>`).join("")}</select></div>
+        <button class="secondary" type="submit">Tambah folder</button>
+      </form>
+    </section><div class="action-row"><button class="primary" id="closeDocumentManager">Selesai</button></div>`;
+    openModal();
+    document.getElementById("closeDocumentManager").onclick = closeModal;
+    document.getElementById("newDocumentCategory").onsubmit = async event => {
+      event.preventDefault();
+      try {
+        await documentsService.createCategory(document.getElementById("newDocumentCategoryName").value);
+        await refreshDocuments();
+        await drawDocuments();
+        toast("Kategori dokumen dibuat.");
+        await manageDocumentMetadata("categories");
+      } catch (error) {
+        reportError(error);
+      }
+    };
+    document.getElementById("newDocumentFolder").onsubmit = async event => {
+      event.preventDefault();
+      try {
+        await documentsService.createFolder(
+          document.getElementById("newDocumentFolderName").value,
+          document.getElementById("newDocumentFolderParent").value
+        );
+        await refreshDocuments();
+        await drawDocuments();
+        toast("Folder dokumen dibuat.");
+        await manageDocumentMetadata("folders");
+      } catch (error) {
+        reportError(error);
+      }
+    };
+    document.getElementById("modalBody").onclick = event => {
+      if (!(event.target instanceof Element)) return;
+      const categoryRename = event.target.closest("[data-category-rename]");
+      const categoryDelete = event.target.closest("[data-category-delete]");
+      const folderRename = event.target.closest("[data-folder-rename]");
+      const folderDelete = event.target.closest("[data-folder-delete]");
+      if (categoryRename) {
+        const item = documentCategories.find(category => category.id === categoryRename.dataset.categoryRename);
+        if (item) void documentNameForm("Ubah nama kategori", "Nama kategori", item.name, async name => {
+          await documentsService.renameCategory(item.id, name);
+          await refreshDocuments();
+          await drawDocuments();
+          await manageDocumentMetadata("categories");
+        });
+      }
+      if (categoryDelete) {
+        const category = documentCategories.find(item => item.id === categoryDelete.dataset.categoryDelete);
+        if (category && confirm(`Hapus kategori “${category.name}”? Kategori yang masih digunakan tidak dapat dihapus.`)) {
+          void documentsService.deleteCategory(category.id).then(async () => {
+            await refreshDocuments();
+            await drawDocuments();
+            await manageDocumentMetadata("categories");
+          }).catch(reportError);
+        }
+      }
+      if (folderRename) {
+        const item = documentFolders.find(folder => folder.id === folderRename.dataset.folderRename);
+        if (item) void documentNameForm("Ubah nama folder", "Nama folder", item.name, async name => {
+          await documentsService.renameFolder(item.id, name);
+          closeModal();
+          await refreshDocuments();
+          await drawDocuments();
+          await manageDocumentMetadata("folders");
+        });
+      }
+      if (folderDelete) {
+        const folder = documentFolders.find(item => item.id === folderDelete.dataset.folderDelete);
+        if (folder && confirm(`Hapus folder “${documentFolderPath(folder)}”? Folder yang berisi dokumen atau subfolder tidak dapat dihapus.`)) {
+          void documentsService.deleteFolder(folder.id).then(async () => {
+            await refreshDocuments();
+            await drawDocuments();
+            await manageDocumentMetadata("folders");
+          }).catch(reportError);
+        }
+      }
+    };
+  } catch (error) {
+    reportError(error);
+  }
+}
+
 async function openModule(name) {
   if (!isReady) return;
   try {
     if (name === PRIVATE_MODULE) {
       await openVault();
+      return;
+    }
+    if (name === "Dokumen") {
+      await openDocuments();
       return;
     }
     activeModule = name;
@@ -753,6 +1288,8 @@ function openModal() {
 }
 
 function closeModal() {
+  if (activeDocumentUrl) URL.revokeObjectURL(activeDocumentUrl);
+  activeDocumentUrl = null;
   document.getElementById("modal").classList.add("hidden");
   document.getElementById("modalBody").replaceChildren();
 }
@@ -773,6 +1310,10 @@ document.getElementById("quickAdd").onclick = () => {
       if (button.dataset.module === PRIVATE_MODULE) {
         void openVault().then(() => {
           if (activeModule === PRIVATE_MODULE) void editVaultRecord();
+        });
+      } else if (button.dataset.module === "Dokumen") {
+        void openDocuments().then(() => {
+          if (activeModule === "Dokumen") void openDocumentUpload();
         });
       }
       else void editRecord(button.dataset.module);
@@ -954,6 +1495,11 @@ document.querySelector('[data-tab="search"]').onclick = () => {
   view.classList.remove("hidden");
   view.innerHTML = `<div class="view-title"><button class="back" id="searchBack">←</button><h1>Pencarian</h1></div><input class="searchbox" id="globalSearch" placeholder="Cari di seluruh AKIRA LIFE..."><div id="searchResults"></div>`;
   document.getElementById("searchBack").onclick = showHome;
+  document.getElementById("searchResults").onclick = event => {
+    if (!(event.target instanceof Element)) return;
+    const result = event.target.closest("[data-global-document]");
+    if (result) void openDocuments({ documentId: result.dataset.globalDocument });
+  };
   document.getElementById("globalSearch").oninput = async event => {
     const query = event.target.value;
     const results = document.getElementById("searchResults");
@@ -963,7 +1509,10 @@ document.querySelector('[data-tab="search"]').onclick = () => {
     }
     try {
       const matches = await storage.search(query);
-      results.innerHTML = matches.map(item => `<article class="card"><strong>${esc(item.title)}</strong><small class="muted"> · ${esc(item.module || item.store)}</small><p class="muted">${esc(item.body || "")}</p></article>`).join("");
+      results.innerHTML = matches.map(item => item.store === "documents"
+        ? `<button class="card global-search-document" data-global-document="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Dokumen</small><p class="muted">${esc(item.body || "Buka detail dokumen")}</p></button>`
+        : `<article class="card"><strong>${esc(item.title)}</strong><small class="muted"> · ${esc(item.module || item.store)}</small><p class="muted">${esc(item.body || "")}</p></article>`
+      ).join("");
     } catch (error) {
       reportError(error);
     }

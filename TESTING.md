@@ -6,6 +6,8 @@
 npm install
 npm test
 node --check core.js
+node --check vault.js
+node --check documents.js
 node --check app.js
 node --check sw.js
 ```
@@ -24,11 +26,13 @@ node --check sw.js
 
 `tests/vault.test.js` menguji kategori bawaan, migrasi record Vault lama, kategori/jenis kustom, validasi, tambah/edit/hapus, favorit, pencarian, copy formatting, akses saat terkunci, penyimpanan ciphertext tanpa plaintext, serta backup/restore data Vault.
 
+`tests/documents.test.js` menguji upload dan Blob/metadata, validasi format rusak/tidak didukung, preview, rename, pindah, kategori/folder, sorting/pencarian global, penanganan quota, delete, persistence setelah reopen, serta backup/restore isi file.
+
 `tests/pwa.test.js` memeriksa URL manifest/aset pada subpath GitHub Pages dan mensimulasikan install/activate/fallback navigasi service worker.
 
 ## Hasil terakhir
 
-Node.js v24.22.2: **8 test lulus, 0 gagal**; syntax check `core.js`, `vault.js`, `app.js`, dan `sw.js` lulus; `git diff --check` lulus. Instalasi dependency dev melaporkan 0 vulnerability.
+Node.js v24.22.2: **9 test lulus, 0 gagal**; syntax check `core.js`, `vault.js`, `documents.js`, `app.js`, dan `sw.js` lulus; `git diff --check` lulus. Instalasi dependency dev melaporkan 0 vulnerability.
 
 ## Batas pengujian
 
