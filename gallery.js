@@ -111,7 +111,7 @@
 
   function localDate(value) {
     const date = new Date(value);
-    if (!Number.isFinite(date.getTime())) return new Date().toISOString().slice(0, 10);
+    if (!Number.isFinite(date.getTime())) return localDate(new Date());
     return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
   }
 

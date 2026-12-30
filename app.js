@@ -160,7 +160,7 @@ function renderHome() {
     grid.append(button);
   });
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = scheduleDateKey(new Date());
   document.getElementById("scheduleCount").textContent = "…";
   document.getElementById("reminderCount").textContent = "…";
   document.getElementById("debtCount").textContent = "…";
