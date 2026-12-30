@@ -2585,7 +2585,7 @@ function renderBasicCalculator(panel) {
   ];
   panel.innerHTML = `<section class="calculator-card">
     <label class="sr-only" for="calculatorExpression">Ekspresi matematika</label>
-    <input class="calculator-display" id="calculatorExpression" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="0" value="${esc(calculatorExpression)}">
+    <input class="calculator-display" id="calculatorExpression" type="text" inputmode="none" readonly aria-readonly="true" autocomplete="off" spellcheck="false" placeholder="0" value="${esc(calculatorExpression)}">
     <div class="calculator-result-row"><output id="calculatorResult">${calculatorResult === null ? "" : formatCalculatorNumber(calculatorResult)}</output><button type="button" class="mini" id="copyCalculatorResult" ${calculatorResult === null ? "disabled" : ""}>Salin hasil</button></div>
     <p class="calculator-help" id="calculatorMessage">Gunakan +, −, ×, ÷, %, desimal, dan tanda kurung.</p>
     <div class="calculator-keypad">${keys.map(([label, key]) => `<button type="button" class="calculator-key ${["clear", "backspace", "equals"].includes(key) ? `calculator-key-${key}` : ""}" data-calculator-key="${key}" aria-label="${label === "⌫" ? "Hapus satu karakter" : label}">${label}</button>`).join("")}</div>
