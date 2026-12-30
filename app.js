@@ -11,6 +11,15 @@ const documentsService = globalThis.AkiraDocuments && storage ? globalThis.Akira
 const contactsService = globalThis.AkiraContacts && storage ? globalThis.AkiraContacts.create(storage) : null;
 const familyTreeService = globalThis.AkiraFamilyTree && storage ? globalThis.AkiraFamilyTree.create(storage) : null;
 const debtsService = globalThis.AkiraDebts && storage ? globalThis.AkiraDebts.create(storage) : null;
+const receivablesService = globalThis.AkiraReceivables && storage ? globalThis.AkiraReceivables.create(storage) : null;
+const LEDGER_CONFIGS = {
+  debt: { service: debtsService, title: "Utang", personField: "lenderName", dateField: "loanDate", partyLabel: "Pemberi pinjaman", amountLabel: "Jumlah utang awal", startDateLabel: "Tanggal pinjaman", startDateHelp: "Tanggal pinjaman", dashboardId: "debtDashboard", idOption: "debtId" },
+  receivable: { service: receivablesService, title: "Piutang", personField: "borrowerName", dateField: "lentDate", partyLabel: "Peminjam", amountLabel: "Nominal awal", startDateLabel: "Tanggal uang dipinjamkan", dashboardId: "receivableDashboard" }
+};
+const ledgerState = {
+  debt: { statusFilter: "", sortBy: "dueDate", sortDirection: "asc" },
+  receivable: { statusFilter: "", sortBy: "dueDate", sortDirection: "asc" }
+};
 const blank = () => ({
   records: {},
   settings: { name: "", banner: "default", hidden: [], order: MODULES.map(item => item[0]), dark: false, language: "id" },
@@ -43,11 +52,8 @@ let familyTreePhotoUrls = [];
 let activeFamilyPhotoUrl = null;
 let familyTreeFocusId = "";
 let familyTreeQuery = "";
-let debtRows = [];
-let debtStatusFilter = "";
-let debtSortBy = "dueDate";
-let debtSortDirection = "asc";
 let debtDashboardRevision = 0;
+let receivableDashboardRevision = 0;
 let booting = false;
 let isReady = false;
 
@@ -115,6 +121,7 @@ function renderHome() {
     ? recent.map(row => `<div class="recent-item"><div><strong>${esc(row.title)}</strong><small>${esc(row.module)} · ${new Date(row.created).toLocaleDateString("id-ID")}</small></div></div>`).join("")
     : '<div class="empty">Belum ada aktivitas. Mulai tambahkan data.</div>';
   void renderDebtDashboard();
+  void renderReceivableDashboard();
 }
 
 function formatRupiah(value) {
@@ -122,41 +129,58 @@ function formatRupiah(value) {
 }
 
 function renderDebtStatus(status) {
-  const labels = { unpaid: "Belum lunas", partial: "Sebagian dibayar", paid: "Lunas", overdue: "Terlambat" };
+  const labels = { unpaid: "Belum dibayar", partial: "Sebagian dibayar", paid: "Lunas", overdue: "Terlambat" };
   return labels[status] || "Belum lunas";
 }
 
-async function renderDebtDashboard() {
-  const container = document.getElementById("debtDashboard");
-  if (!container || !debtsService) return;
-  const revision = ++debtDashboardRevision;
+function renderLedgerStatus(status, type) {
+  if (type === "debt") return renderDebtStatus(status).replace("Belum dibayar", "Belum lunas");
+  return renderDebtStatus(status);
+}
+
+async function renderLedgerDashboard(type) {
+  const config = LEDGER_CONFIGS[type];
+  const container = document.getElementById(config.dashboardId);
+  if (!container || !config.service) return;
+  const revision = type === "debt" ? ++debtDashboardRevision : ++receivableDashboardRevision;
+  const isCurrent = () => revision === (type === "debt" ? debtDashboardRevision : receivableDashboardRevision);
   try {
-    const summary = await debtsService.dashboard();
-    if (revision !== debtDashboardRevision || !document.getElementById("debtDashboard")) return;
-    document.getElementById("debtCount").textContent = summary.activeCount;
+    const summary = await config.service.dashboard();
+    if (!isCurrent() || !document.getElementById(config.dashboardId)) return;
+    if (type === "debt") document.getElementById("debtCount").textContent = summary.activeCount;
     const recent = summary.recentPayments.length
-      ? `<div class="debt-dashboard-recent"><strong>Pembayaran terbaru</strong>${summary.recentPayments.slice(0, 3).map(payment => `<button class="debt-recent-payment" data-debt-dashboard-id="${esc(payment.accountId)}"><span>${esc(payment.lenderName)}</span><strong>${formatRupiah(payment.amount)}</strong><small>${formatDocumentDate(payment.date)}</small></button>`).join("")}</div>`
+      ? `<div class="debt-dashboard-recent"><strong>Pembayaran terbaru</strong>${summary.recentPayments.slice(0, 3).map(payment => `<button class="debt-recent-payment" data-ledger-dashboard-id="${esc(payment.accountId)}" data-ledger-type="${type}"><span>${esc(payment[config.personField])}</span><strong>${formatRupiah(payment.amount)}</strong><small>${formatDocumentDate(payment.date)}</small></button>`).join("")}</div>`
       : '<p class="muted debt-dashboard-empty">Belum ada pembayaran.</p>';
-    container.innerHTML = `<div class="section-head"><h2>Ringkasan Utang</h2><button class="text-btn" data-debt-dashboard-open>Lihat semua</button></div>
+    const subject = type === "debt" ? "utang" : "piutang";
+    container.innerHTML = `<div class="section-head"><h2>Ringkasan ${config.title}</h2><button class="text-btn" data-ledger-dashboard-open="${type}">Lihat semua</button></div>
       <div class="debt-dashboard-totals">
-        <div><small>Total utang awal</small><strong>${formatRupiah(summary.totalInitial)}</strong></div>
-        <div><small>Total dibayar</small><strong>${formatRupiah(summary.totalPaid)}</strong></div>
-        <div><small>Sisa utang</small><strong>${formatRupiah(summary.totalRemaining)}</strong></div>
-        <div><small>Utang aktif</small><strong>${summary.activeCount}</strong></div>
+        <div><small>Total ${subject} awal</small><strong>${formatRupiah(summary.totalInitial)}</strong></div>
+        <div><small>${type === "debt" ? "Total dibayar" : "Total diterima"}</small><strong>${formatRupiah(summary.totalPaid)}</strong></div>
+        <div><small>Sisa ${subject}</small><strong>${formatRupiah(summary.totalRemaining)}</strong></div>
+        <div><small>${config.title} aktif</small><strong>${summary.activeCount}</strong></div>
       </div>
       <div class="debt-dashboard-alerts"><span class="debt-status-chip debt-status-soon">${summary.dueSoonCount} mendekati jatuh tempo</span><span class="debt-status-chip debt-status-overdue">${summary.overdueCount} terlambat</span></div>
       ${recent}`;
     container.onclick = event => {
       if (!(event.target instanceof Element)) return;
-      if (event.target.closest("[data-debt-dashboard-open]")) void openDebts();
-      const payment = event.target.closest("[data-debt-dashboard-id]");
-      if (payment) void openDebts({ debtId: payment.dataset.debtDashboardId });
+      const open = event.target.closest("[data-ledger-dashboard-open]");
+      if (open) void openLedger(open.dataset.ledgerDashboardOpen);
+      const payment = event.target.closest("[data-ledger-dashboard-id]");
+      if (payment) void openLedger(payment.dataset.ledgerType, { id: payment.dataset.ledgerDashboardId });
     };
   } catch (error) {
-    if (revision !== debtDashboardRevision) return;
+    if (!isCurrent()) return;
     reportError(error);
-    container.innerHTML = `<div class="section-head"><h2>Ringkasan Utang</h2></div><p class="error-state">Ringkasan utang tidak dapat dimuat. ${esc(error?.message || "")}</p>`;
+    container.innerHTML = `<div class="section-head"><h2>Ringkasan ${config.title}</h2></div><p class="error-state">Ringkasan ${config.title.toLocaleLowerCase()} tidak dapat dimuat. ${esc(error?.message || "")}</p>`;
   }
+}
+
+function renderDebtDashboard() {
+  return renderLedgerDashboard("debt");
+}
+
+function renderReceivableDashboard() {
+  return renderLedgerDashboard("receivable");
 }
 
 async function reloadState() {
@@ -2131,158 +2155,179 @@ function currentDateInput() {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 }
 
-async function openDebts(options = {}) {
+async function openLedger(type, options = {}) {
   if (!isReady) return;
+  const config = LEDGER_CONFIGS[type];
+  const state = ledgerState[type];
+  const prefix = type === "debt" ? "debt" : "receivable";
+  if (!config || !state) throw new TypeError("Modul keuangan tidak dikenal.");
   try {
-    if (!debtsService) throw new Error("Core System utang tidak tersedia.");
+    if (!config.service) throw new Error(`Core System ${config.title.toLocaleLowerCase()} tidak tersedia.`);
     clearContactListUrls();
     clearFamilyTreePhotoUrls();
-    activeModule = "Utang";
-    debtStatusFilter = "";
+    activeModule = config.title;
+    state.statusFilter = "";
     document.getElementById("main").classList.add("hidden");
     const view = document.getElementById("view");
     view.classList.remove("hidden");
     document.querySelectorAll(".nav-item").forEach(button => button.classList.remove("active"));
-    view.innerHTML = `<div class="view-title"><button class="back" id="debtsBack">←</button><h1>Utang</h1></div>
-      <div id="debtModuleSummary" class="debt-module-summary"></div>
+    view.innerHTML = `<div class="view-title"><button class="back" id="${prefix}Back">←</button><h1>${config.title}</h1></div>
+      <div id="${prefix}ModuleSummary" class="debt-module-summary"></div>
       <div class="debt-toolbar">
-        <input class="searchbox" id="debtSearch" type="search" placeholder="Cari pemberi pinjaman atau keterangan…" aria-label="Cari utang">
-        <select class="searchbox" id="debtStatusFilter" aria-label="Filter status">
-          <option value="">Semua status</option><option value="active">Aktif</option><option value="paid">Lunas</option><option value="overdue">Terlambat</option>
+        <input class="searchbox" id="${prefix}Search" type="search" placeholder="Cari nama atau keterangan…" aria-label="Cari ${config.title.toLocaleLowerCase()}">
+        <select class="searchbox" id="${prefix}StatusFilter" aria-label="Filter status">
+          <option value="">Semua status</option><option value="unpaid">Belum dibayar</option><option value="partial">Sebagian dibayar</option><option value="paid">Lunas</option><option value="overdue">Terlambat</option>
         </select>
       </div>
       <div class="debt-toolbar debt-sort-toolbar">
-        <label class="sort-control">Urutkan<select class="searchbox" id="debtSort"><option value="dueDate">Jatuh tempo</option><option value="amount">Jumlah utang</option></select></label>
-        <button class="secondary" id="debtDirection" aria-label="Urutan menaik">↑</button>
+        <label class="sort-control">Urutkan<select class="searchbox" id="${prefix}Sort"><option value="dueDate">Jatuh tempo</option><option value="amount">Nominal</option></select></label>
+        <button class="secondary" id="${prefix}Direction" aria-label="Urutan menaik">↑</button>
       </div>
-      <div class="action-row debt-main-actions"><button class="primary" id="addDebt">＋ Catat utang</button></div>
-      <div id="debtsList" aria-live="polite"></div>`;
-    document.getElementById("debtsBack").onclick = showHome;
-    document.getElementById("debtSearch").oninput = () => void drawDebts();
-    document.getElementById("debtStatusFilter").onchange = event => {
-      debtStatusFilter = event.target.value;
-      void drawDebts();
+      <div class="action-row debt-main-actions"><button class="primary" id="add${prefix}">＋ Catat ${config.title.toLocaleLowerCase()}</button></div>
+      <div id="${prefix}List" aria-live="polite"></div>`;
+    document.getElementById(`${prefix}Back`).onclick = showHome;
+    document.getElementById(`${prefix}Search`).oninput = () => void drawLedger(type);
+    document.getElementById(`${prefix}StatusFilter`).onchange = event => {
+      state.statusFilter = event.target.value;
+      void drawLedger(type);
     };
-    document.getElementById("debtSort").value = debtSortBy;
-    document.getElementById("debtSort").onchange = event => {
-      debtSortBy = event.target.value;
-      void drawDebts();
+    document.getElementById(`${prefix}Sort`).value = state.sortBy;
+    document.getElementById(`${prefix}Sort`).onchange = event => {
+      state.sortBy = event.target.value;
+      void drawLedger(type);
     };
-    document.getElementById("debtDirection").textContent = debtSortDirection === "asc" ? "↑" : "↓";
-    document.getElementById("debtDirection").onclick = event => {
-      debtSortDirection = debtSortDirection === "asc" ? "desc" : "asc";
-      event.currentTarget.textContent = debtSortDirection === "asc" ? "↑" : "↓";
-      void drawDebts();
+    const direction = document.getElementById(`${prefix}Direction`);
+    direction.textContent = state.sortDirection === "asc" ? "↑" : "↓";
+    direction.onclick = event => {
+      state.sortDirection = state.sortDirection === "asc" ? "desc" : "asc";
+      event.currentTarget.textContent = state.sortDirection === "asc" ? "↑" : "↓";
+      void drawLedger(type);
     };
-    document.getElementById("addDebt").onclick = () => void editDebt();
+    document.getElementById(`add${prefix}`).onclick = () => void editLedger(type);
     view.onclick = event => {
       if (!(event.target instanceof Element)) return;
-      const button = event.target.closest("[data-debt-action]");
-      if (!button) return;
-      const { debtAction, debtId } = button.dataset;
-      if (debtAction === "add") void editDebt();
-      if (debtAction === "detail") void showDebtDetail(debtId);
-      if (debtAction === "payment") void recordDebtPayment(debtId);
-      if (debtAction === "edit") void editDebt(debtId);
-      if (debtAction === "delete") void deleteDebt(debtId);
+      const button = event.target.closest("[data-ledger-action]");
+      if (!button || button.dataset.ledgerType !== type) return;
+      const { ledgerAction, ledgerId } = button.dataset;
+      if (ledgerAction === "add") void editLedger(type);
+      if (ledgerAction === "detail") void showLedgerDetail(type, ledgerId);
+      if (ledgerAction === "payment") void recordLedgerPayment(type, ledgerId);
+      if (ledgerAction === "edit") void editLedger(type, ledgerId);
+      if (ledgerAction === "delete") void deleteLedger(type, ledgerId);
     };
-    await renderDebtModuleSummary();
-    await drawDebts();
-    if (options.debtId) await showDebtDetail(options.debtId);
+    await renderLedgerModuleSummary(type);
+    await drawLedger(type);
+    if (options.id) await showLedgerDetail(type, options.id);
   } catch (error) {
     reportError(error);
     const view = document.getElementById("view");
     document.getElementById("main").classList.add("hidden");
     view.classList.remove("hidden");
-    view.innerHTML = `<div class="card error-state"><strong>Utang belum dapat dibuka</strong><p>${esc(error?.message || "Terjadi kesalahan saat membaca utang.")}</p><button class="primary" id="retryDebts">Coba lagi</button></div>`;
-    document.getElementById("retryDebts").onclick = () => void openDebts(options);
+    view.innerHTML = `<div class="card error-state"><strong>${config.title} belum dapat dibuka</strong><p>${esc(error?.message || "Terjadi kesalahan saat membaca data.")}</p><button class="primary" id="retryLedger">Coba lagi</button></div>`;
+    document.getElementById("retryLedger").onclick = () => void openLedger(type, options);
   }
 }
 
-async function renderDebtModuleSummary() {
-  const element = document.getElementById("debtModuleSummary");
+function openDebts(options = {}) {
+  return openLedger("debt", { id: options.debtId });
+}
+
+function openReceivables(options = {}) {
+  return openLedger("receivable", { id: options.receivableId });
+}
+
+async function renderLedgerModuleSummary(type) {
+  const config = LEDGER_CONFIGS[type];
+  const element = document.getElementById(`${type === "debt" ? "debt" : "receivable"}ModuleSummary`);
   if (!element) return;
-  const summary = await debtsService.dashboard();
+  const summary = await config.service.dashboard();
+  const name = config.title.toLocaleLowerCase();
   element.innerHTML = `<div class="debt-module-summary-grid">
-      <div><small>Utang awal</small><strong>${formatRupiah(summary.totalInitial)}</strong></div>
-      <div><small>Sudah dibayar</small><strong>${formatRupiah(summary.totalPaid)}</strong></div>
-      <div><small>Sisa utang</small><strong>${formatRupiah(summary.totalRemaining)}</strong></div>
+      <div><small>${config.title} awal</small><strong>${formatRupiah(summary.totalInitial)}</strong></div>
+      <div><small>${type === "debt" ? "Sudah dibayar" : "Sudah diterima"}</small><strong>${formatRupiah(summary.totalPaid)}</strong></div>
+      <div><small>Sisa ${name}</small><strong>${formatRupiah(summary.totalRemaining)}</strong></div>
       <div><small>Aktif</small><strong>${summary.activeCount}</strong></div>
     </div><div class="debt-dashboard-alerts"><span class="debt-status-chip debt-status-soon">${summary.dueSoonCount} mendekati jatuh tempo</span><span class="debt-status-chip debt-status-overdue">${summary.overdueCount} terlambat</span></div>`;
 }
 
-async function drawDebts() {
-  const list = document.getElementById("debtsList");
+async function drawLedger(type) {
+  const config = LEDGER_CONFIGS[type];
+  const state = ledgerState[type];
+  const prefix = type === "debt" ? "debt" : "receivable";
+  const list = document.getElementById(`${prefix}List`);
   if (!list) return;
   try {
-    const rows = await debtsService.list({
-      query: document.getElementById("debtSearch").value,
-      status: debtStatusFilter,
-      sortBy: debtSortBy,
-      direction: debtSortDirection
+    const rows = await config.service.list({
+      query: document.getElementById(`${prefix}Search`).value,
+      status: state.statusFilter,
+      sortBy: state.sortBy,
+      direction: state.sortDirection
     });
-    debtRows = rows;
     if (!rows.length) {
-      const allDebts = await debtsService.list();
-      list.innerHTML = `<div class="card empty-state"><span class="empty-state-icon">▤</span><strong>${allDebts.length ? "Tidak ada utang yang cocok" : "Belum ada catatan utang"}</strong><p>${allDebts.length ? "Ubah kata pencarian atau filter status." : "Catat pinjaman dan pembayaran agar sisa utang serta jatuh tempo mudah dipantau."}</p>${allDebts.length ? "" : '<button class="primary" data-debt-action="add">Catat utang pertama</button>'}</div>`;
+      const allAccounts = await config.service.list();
+      const emptyTitle = allAccounts.length ? `Tidak ada ${config.title.toLocaleLowerCase()} yang cocok` : `Belum ada catatan ${config.title.toLocaleLowerCase()}`;
+      const emptyCopy = allAccounts.length ? "Ubah kata pencarian atau filter status." : `Catat ${config.title.toLocaleLowerCase()} dan pembayaran agar saldo serta jatuh tempo mudah dipantau.`;
+      list.innerHTML = `<div class="card empty-state"><span class="empty-state-icon">▤</span><strong>${emptyTitle}</strong><p>${emptyCopy}</p>${allAccounts.length ? "" : `<button class="primary" data-ledger-action="add" data-ledger-type="${type}">Catat pertama</button>`}</div>`;
       return;
     }
-    list.innerHTML = `<div class="debt-list">${rows.map(debt => {
-      const label = renderDebtStatus(debt.displayStatus);
+    list.innerHTML = `<div class="debt-list">${rows.map(account => {
+      const label = renderLedgerStatus(account.displayStatus, type);
       return `<article class="card debt-card">
-        <button class="debt-card-main" data-debt-action="detail" data-debt-id="${esc(debt.id)}">
-          <span class="debt-card-heading"><strong>${esc(debt.lenderName)}</strong><span class="debt-status-chip debt-status-${esc(debt.displayStatus)}">${esc(label)}</span></span>
-          <span class="debt-card-amount"><strong>${formatRupiah(debt.remainingAmount)}</strong><small>dari ${formatRupiah(debt.initialAmount)}</small></span>
-          <span class="debt-card-meta"><small>Jatuh tempo ${formatDocumentDate(debt.dueDate)}</small>${debt.phone ? `<small>${esc(debt.phone)}</small>` : ""}</span>
+        <button class="debt-card-main" data-ledger-action="detail" data-ledger-type="${type}" data-ledger-id="${esc(account.id)}">
+          <span class="debt-card-heading"><strong>${esc(account[config.personField])}</strong><span class="debt-status-chip debt-status-${esc(account.displayStatus)}">${esc(label)}</span></span>
+          <span class="debt-card-amount"><strong>${formatRupiah(account.remainingAmount)}</strong><small>dari ${formatRupiah(account.initialAmount)}</small></span>
+          <span class="debt-card-meta"><small>Jatuh tempo ${formatDocumentDate(account.dueDate)}</small>${account.phone ? `<small>${esc(account.phone)}</small>` : ""}</span>
         </button>
-        <div class="debt-card-actions"><button class="mini" data-debt-action="detail" data-debt-id="${esc(debt.id)}">Detail</button>${debt.remainingAmount ? `<button class="mini" data-debt-action="payment" data-debt-id="${esc(debt.id)}">Bayar</button>` : ""}<button class="mini" data-debt-action="edit" data-debt-id="${esc(debt.id)}">Edit</button><button class="mini danger" data-debt-action="delete" data-debt-id="${esc(debt.id)}">Hapus</button></div>
+        <div class="debt-card-actions"><button class="mini" data-ledger-action="detail" data-ledger-type="${type}" data-ledger-id="${esc(account.id)}">Detail</button>${account.remainingAmount ? `<button class="mini" data-ledger-action="payment" data-ledger-type="${type}" data-ledger-id="${esc(account.id)}">Bayar</button>` : ""}<button class="mini" data-ledger-action="edit" data-ledger-type="${type}" data-ledger-id="${esc(account.id)}">Edit</button><button class="mini danger" data-ledger-action="delete" data-ledger-type="${type}" data-ledger-id="${esc(account.id)}">Hapus</button></div>
       </article>`;
     }).join("")}</div>`;
   } catch (error) {
     reportError(error);
-    list.innerHTML = `<div class="card error-state"><strong>Daftar utang gagal dimuat</strong><p>${esc(error?.message || "Penyimpanan tidak dapat dibaca.")}</p><button class="secondary" id="retryDebtList">Coba lagi</button></div>`;
-    document.getElementById("retryDebtList").onclick = () => void drawDebts();
+    list.innerHTML = `<div class="card error-state"><strong>Daftar ${config.title.toLocaleLowerCase()} gagal dimuat</strong><p>${esc(error?.message || "Penyimpanan tidak dapat dibaca.")}</p><button class="secondary" id="retryLedgerList">Coba lagi</button></div>`;
+    document.getElementById("retryLedgerList").onclick = () => void drawLedger(type);
   }
 }
 
-async function editDebt(debtId) {
+async function editLedger(type, accountId) {
+  const config = LEDGER_CONFIGS[type];
+  const prefix = type === "debt" ? "debt" : "receivable";
   try {
-    const old = debtId ? await debtsService.get(debtId) : null;
-    if (debtId && !old) throw new Error("Utang tidak ditemukan.");
-    document.getElementById("modalTitle").textContent = old ? "Edit utang" : "Catat utang";
-    document.getElementById("modalBody").innerHTML = `<form id="debtForm">
-      ${old?.payments.length ? `<p class="muted">Riwayat ${old.payments.length} pembayaran tetap tersimpan. Jumlah awal tidak boleh kurang dari ${formatRupiah(old.paidAmount)} yang sudah dibayar.</p>` : ""}
-      <div class="field"><label for="debtLender">Nama pemberi pinjaman *</label><input id="debtLender" maxlength="160" required value="${esc(old?.lenderName || "")}" autocomplete="name"></div>
-      <div class="field"><label for="debtPhone">Nomor telepon (opsional)</label><input id="debtPhone" type="tel" maxlength="40" value="${esc(old?.phone || "")}" autocomplete="tel"></div>
-      <div class="field"><label for="debtInitialAmount">Jumlah utang awal (Rp) *</label><input id="debtInitialAmount" type="number" min="1" step="1" inputmode="numeric" required value="${old?.initialAmount ?? ""}"></div>
-      <div class="field"><label for="debtLoanDate">Tanggal pinjaman *</label><input id="debtLoanDate" type="date" required value="${esc(old?.loanDate || currentDateInput())}"></div>
-      <div class="field"><label for="debtDueDate">Tanggal jatuh tempo *</label><input id="debtDueDate" type="date" required value="${esc(old?.dueDate || "")}"></div>
-      <div class="field"><label for="debtDescription">Keterangan / tujuan</label><textarea id="debtDescription" maxlength="2000">${esc(old?.description || "")}</textarea></div>
-      <div class="field"><label for="debtNotes">Catatan tambahan</label><textarea id="debtNotes" maxlength="20000">${esc(old?.notes || "")}</textarea></div>
-      <div class="action-row"><button class="primary" type="submit">Simpan utang</button><button class="secondary" type="button" id="cancelDebtForm">Batal</button></div>
+    const old = accountId ? await config.service.get(accountId) : null;
+    if (accountId && !old) throw new Error(`${config.title} tidak ditemukan.`);
+    document.getElementById("modalTitle").textContent = old ? `Edit ${config.title.toLocaleLowerCase()}` : `Catat ${config.title.toLocaleLowerCase()}`;
+    document.getElementById("modalBody").innerHTML = `<form id="${prefix}Form">
+      ${old?.payments.length ? `<p class="muted">Riwayat ${old.payments.length} pembayaran tetap tersimpan. ${config.amountLabel} tidak boleh kurang dari ${formatRupiah(old.paidAmount)} yang sudah ${type === "debt" ? "dibayar" : "diterima"}.</p>` : ""}
+      <div class="field"><label for="${prefix}Name">${config.partyLabel} *</label><input id="${prefix}Name" maxlength="160" required value="${esc(old?.[config.personField] || "")}" autocomplete="name"></div>
+      <div class="field"><label for="${prefix}Phone">Nomor telepon (opsional)</label><input id="${prefix}Phone" type="tel" maxlength="40" value="${esc(old?.phone || "")}" autocomplete="tel"></div>
+      <div class="field"><label for="${prefix}Amount">${config.amountLabel} (Rp) *</label><input id="${prefix}Amount" type="number" min="1" step="1" inputmode="numeric" required value="${old?.initialAmount ?? ""}"></div>
+      <div class="field"><label for="${prefix}StartDate">${config.startDateLabel} *</label><input id="${prefix}StartDate" type="date" required value="${esc(old?.[config.dateField] || currentDateInput())}"></div>
+      <div class="field"><label for="${prefix}DueDate">Tanggal jatuh tempo *</label><input id="${prefix}DueDate" type="date" required value="${esc(old?.dueDate || "")}"></div>
+      <div class="field"><label for="${prefix}Description">Keterangan / tujuan</label><textarea id="${prefix}Description" maxlength="2000">${esc(old?.description || "")}</textarea></div>
+      <div class="field"><label for="${prefix}Notes">Catatan tambahan</label><textarea id="${prefix}Notes" maxlength="20000">${esc(old?.notes || "")}</textarea></div>
+      <div class="action-row"><button class="primary" type="submit">Simpan ${config.title.toLocaleLowerCase()}</button><button class="secondary" type="button" id="cancel${prefix}Form">Batal</button></div>
     </form>`;
     openModal();
-    document.getElementById("cancelDebtForm").onclick = closeModal;
-    document.getElementById("debtForm").onsubmit = async event => {
+    document.getElementById(`cancel${prefix}Form`).onclick = closeModal;
+    document.getElementById(`${prefix}Form`).onsubmit = async event => {
       event.preventDefault();
       const submit = event.currentTarget.querySelector('[type="submit"]');
       submit.disabled = true;
       try {
-        await debtsService.save({
+        await config.service.save({
           id: old?.id,
-          lenderName: document.getElementById("debtLender").value,
-          phone: document.getElementById("debtPhone").value,
-          initialAmount: document.getElementById("debtInitialAmount").value,
-          loanDate: document.getElementById("debtLoanDate").value,
-          dueDate: document.getElementById("debtDueDate").value,
-          description: document.getElementById("debtDescription").value,
-          notes: document.getElementById("debtNotes").value
+          [config.personField]: document.getElementById(`${prefix}Name`).value,
+          phone: document.getElementById(`${prefix}Phone`).value,
+          initialAmount: document.getElementById(`${prefix}Amount`).value,
+          [config.dateField]: document.getElementById(`${prefix}StartDate`).value,
+          dueDate: document.getElementById(`${prefix}DueDate`).value,
+          description: document.getElementById(`${prefix}Description`).value,
+          notes: document.getElementById(`${prefix}Notes`).value
         });
         closeModal();
-        await renderDebtModuleSummary();
-        await drawDebts();
+        await renderLedgerModuleSummary(type);
+        await drawLedger(type);
         renderHome();
-        toast(old ? "Data utang diperbarui." : "Utang dicatat.");
+        toast(old ? `Data ${config.title.toLocaleLowerCase()} diperbarui.` : `${config.title} dicatat.`);
       } catch (error) {
         submit.disabled = false;
         reportError(error);
@@ -2293,77 +2338,88 @@ async function editDebt(debtId) {
   }
 }
 
-async function showDebtDetail(debtId) {
+function editDebt(debtId) {
+  return editLedger("debt", debtId);
+}
+
+function editReceivable(receivableId) {
+  return editLedger("receivable", receivableId);
+}
+
+async function showLedgerDetail(type, accountId) {
+  const config = LEDGER_CONFIGS[type];
   try {
-    const debt = await debtsService.get(debtId);
-    if (!debt) throw new Error("Utang tidak ditemukan.");
-    const history = debt.payments.length
-      ? `<div class="debt-payment-history">${debt.payments.map(payment => `<article class="debt-payment-row"><div><strong>${formatRupiah(payment.amount)}</strong><small>${formatDocumentDate(payment.date)}</small></div><p>${esc(payment.notes || "Tanpa catatan")}</p></article>`).join("")}</div>`
+    const account = await config.service.get(accountId);
+    if (!account) throw new Error(`${config.title} tidak ditemukan.`);
+    const history = account.payments.length
+      ? `<div class="debt-payment-history">${account.payments.map(payment => `<article class="debt-payment-row"><div><strong>${formatRupiah(payment.amount)}</strong><small>${formatDocumentDate(payment.date)}</small></div><p>${esc(payment.notes || "Tanpa catatan")}</p></article>`).join("")}</div>`
       : '<p class="empty">Belum ada pembayaran.</p>';
-    document.getElementById("modalTitle").textContent = debt.lenderName;
-    document.getElementById("modalBody").innerHTML = `<div class="debt-detail-status"><span class="debt-status-chip debt-status-${esc(debt.displayStatus)}">${esc(renderDebtStatus(debt.displayStatus))}</span></div>
-      <div class="debt-detail-summary"><div><small>Utang awal</small><strong>${formatRupiah(debt.initialAmount)}</strong></div><div><small>Sudah dibayar</small><strong>${formatRupiah(debt.paidAmount)}</strong></div><div><small>Sisa utang</small><strong>${formatRupiah(debt.remainingAmount)}</strong></div></div>
+    document.getElementById("modalTitle").textContent = account[config.personField];
+    document.getElementById("modalBody").innerHTML = `<div class="debt-detail-status"><span class="debt-status-chip debt-status-${esc(account.displayStatus)}">${esc(renderLedgerStatus(account.displayStatus, type))}</span></div>
+      <div class="debt-detail-summary"><div><small>${config.title} awal</small><strong>${formatRupiah(account.initialAmount)}</strong></div><div><small>${type === "debt" ? "Sudah dibayar" : "Sudah diterima"}</small><strong>${formatRupiah(account.paidAmount)}</strong></div><div><small>Sisa ${config.title.toLocaleLowerCase()}</small><strong>${formatRupiah(account.remainingAmount)}</strong></div></div>
       <div class="debt-detail-fields">
-        <div class="debt-detail-row"><small>Pemberi pinjaman</small><p>${esc(debt.lenderName)}</p></div>
-        ${debt.phone ? `<div class="debt-detail-row"><small>Nomor telepon</small><p><a href="tel:${esc(debt.phone.replace(/[^\d+*#,;]/g, ""))}">${esc(debt.phone)}</a></p></div>` : ""}
-        <div class="debt-detail-row"><small>Tanggal pinjaman</small><p>${formatDocumentDate(debt.loanDate)}</p></div>
-        <div class="debt-detail-row"><small>Tanggal jatuh tempo</small><p>${formatDocumentDate(debt.dueDate)}</p></div>
-        ${debt.description ? `<div class="debt-detail-row"><small>Keterangan / tujuan</small><p>${esc(debt.description).replace(/\n/g, "<br>")}</p></div>` : ""}
-        ${debt.notes ? `<div class="debt-detail-row"><small>Catatan</small><p>${esc(debt.notes).replace(/\n/g, "<br>")}</p></div>` : ""}
+        <div class="debt-detail-row"><small>${config.partyLabel}</small><p>${esc(account[config.personField])}</p></div>
+        ${account.phone ? `<div class="debt-detail-row"><small>Nomor telepon</small><p><a href="tel:${esc(account.phone.replace(/[^\d+*#,;]/g, ""))}">${esc(account.phone)}</a></p></div>` : ""}
+        <div class="debt-detail-row"><small>${config.startDateLabel}</small><p>${formatDocumentDate(account[config.dateField])}</p></div>
+        <div class="debt-detail-row"><small>Tanggal jatuh tempo</small><p>${formatDocumentDate(account.dueDate)}</p></div>
+        ${account.description ? `<div class="debt-detail-row"><small>Keterangan / tujuan</small><p>${esc(account.description).replace(/\n/g, "<br>")}</p></div>` : ""}
+        ${account.notes ? `<div class="debt-detail-row"><small>Catatan</small><p>${esc(account.notes).replace(/\n/g, "<br>")}</p></div>` : ""}
       </div>
-      <section class="debt-history"><h3>Riwayat pembayaran (${debt.payments.length})</h3>${history}</section>
-      <div class="action-row">${debt.remainingAmount ? '<button class="primary" id="recordDebtPayment">Catat pembayaran</button>' : ""}<button class="secondary" id="editDebtDetail">Edit</button><button class="secondary" id="closeDebtDetail">Tutup</button></div>
-      <div class="action-row"><button class="secondary danger" id="deleteDebtDetail">Hapus utang</button></div>`;
-    document.getElementById("recordDebtPayment")?.addEventListener("click", () => void recordDebtPayment(debtId));
-    document.getElementById("editDebtDetail").onclick = () => {
+      <section class="debt-history"><h3>Riwayat pembayaran (${account.payments.length})</h3>${history}</section>
+      <div class="action-row">${account.remainingAmount ? `<button class="primary" id="record${type}Payment">Catat pembayaran</button>` : ""}<button class="secondary" id="edit${type}Detail">Edit</button><button class="secondary" id="close${type}Detail">Tutup</button></div>
+      <div class="action-row"><button class="secondary danger" id="delete${type}Detail">Hapus ${config.title.toLocaleLowerCase()}</button></div>`;
+    document.getElementById(`record${type}Payment`)?.addEventListener("click", () => void recordLedgerPayment(type, accountId));
+    document.getElementById(`edit${type}Detail`).onclick = () => {
       closeModal();
-      void editDebt(debtId);
+      void editLedger(type, accountId);
     };
-    document.getElementById("closeDebtDetail").onclick = closeModal;
-    document.getElementById("deleteDebtDetail").onclick = () => void deleteDebt(debtId);
+    document.getElementById(`close${type}Detail`).onclick = closeModal;
+    document.getElementById(`delete${type}Detail`).onclick = () => void deleteLedger(type, accountId);
     openModal();
   } catch (error) {
     reportError(error);
   }
 }
 
-async function recordDebtPayment(debtId) {
+async function recordLedgerPayment(type, accountId) {
+  const config = LEDGER_CONFIGS[type];
   try {
-    const debt = await debtsService.get(debtId);
-    if (!debt || debt.remainingAmount <= 0) throw new Error("Utang ini sudah lunas atau tidak ditemukan.");
-    document.getElementById("modalTitle").textContent = `Pembayaran · ${debt.lenderName}`;
-    document.getElementById("modalBody").innerHTML = `<p class="muted">Sisa utang saat ini: <strong>${formatRupiah(debt.remainingAmount)}</strong></p>
-      <form id="debtPaymentForm">
-        <div class="field"><label for="debtPaymentAmount">Nominal pembayaran (Rp) *</label><input id="debtPaymentAmount" type="number" min="1" max="${debt.remainingAmount}" step="1" inputmode="numeric" required value="${debt.remainingAmount}"></div>
-        <div class="field"><label for="debtPaymentDate">Tanggal pembayaran *</label><input id="debtPaymentDate" type="date" required value="${currentDateInput()}"></div>
-        <div class="field"><label for="debtPaymentNotes">Catatan pembayaran</label><textarea id="debtPaymentNotes" maxlength="2000"></textarea></div>
-        <div class="action-row"><button class="primary" type="submit">Simpan pembayaran</button><button class="secondary" type="button" id="cancelDebtPayment">Batal</button></div>
+    const account = await config.service.get(accountId);
+    if (!account || account.remainingAmount <= 0) throw new Error(`${config.title} ini sudah lunas atau tidak ditemukan.`);
+    const prefix = type === "debt" ? "debt" : "receivable";
+    document.getElementById("modalTitle").textContent = `Pembayaran · ${account[config.personField]}`;
+    document.getElementById("modalBody").innerHTML = `<p class="muted">Sisa ${config.title.toLocaleLowerCase()} saat ini: <strong>${formatRupiah(account.remainingAmount)}</strong></p>
+      <form id="${prefix}PaymentForm">
+        <div class="field"><label for="${prefix}PaymentAmount">Nominal pembayaran (Rp) *</label><input id="${prefix}PaymentAmount" type="number" min="1" max="${account.remainingAmount}" step="1" inputmode="numeric" required value="${account.remainingAmount}"></div>
+        <div class="field"><label for="${prefix}PaymentDate">Tanggal pembayaran *</label><input id="${prefix}PaymentDate" type="date" required value="${currentDateInput()}"></div>
+        <div class="field"><label for="${prefix}PaymentNotes">Catatan pembayaran</label><textarea id="${prefix}PaymentNotes" maxlength="2000"></textarea></div>
+        <div class="action-row"><button class="primary" type="submit">Simpan pembayaran</button><button class="secondary" type="button" id="cancel${prefix}Payment">Batal</button></div>
       </form>`;
     openModal();
-    document.getElementById("cancelDebtPayment").onclick = () => void showDebtDetail(debtId);
-    document.getElementById("debtPaymentForm").onsubmit = async event => {
+    document.getElementById(`cancel${prefix}Payment`).onclick = () => void showLedgerDetail(type, accountId);
+    document.getElementById(`${prefix}PaymentForm`).onsubmit = async event => {
       event.preventDefault();
       const submit = event.currentTarget.querySelector('[type="submit"]');
-      const paymentAmount = Number(document.getElementById("debtPaymentAmount").value);
-      if (!Number.isSafeInteger(paymentAmount) || paymentAmount <= 0 || paymentAmount > debt.remainingAmount) {
-        reportError(new TypeError("Nominal pembayaran harus positif dan tidak boleh melebihi sisa utang."));
+      const paymentAmount = Number(document.getElementById(`${prefix}PaymentAmount`).value);
+      if (!Number.isSafeInteger(paymentAmount) || paymentAmount <= 0 || paymentAmount > account.remainingAmount) {
+        reportError(new TypeError(`Nominal pembayaran harus positif dan tidak boleh melebihi sisa ${config.title.toLocaleLowerCase()}.`));
         return;
       }
-      const settlesDebt = paymentAmount === debt.remainingAmount;
-      if (!confirm(`Konfirmasi pembayaran ${formatRupiah(paymentAmount)}${settlesDebt ? " dan pelunasan seluruh sisa utang" : ""}?`)) return;
+      const settlesAccount = paymentAmount === account.remainingAmount;
+      if (!confirm(`Konfirmasi pembayaran ${formatRupiah(paymentAmount)}${settlesAccount ? ` dan pelunasan seluruh sisa ${config.title.toLocaleLowerCase()}` : ""}?`)) return;
       submit.disabled = true;
       try {
-        await debtsService.addPayment({
-          debtId,
+        await config.service.addPayment({
+          accountId,
           amount: paymentAmount,
-          date: document.getElementById("debtPaymentDate").value,
-          notes: document.getElementById("debtPaymentNotes").value
+          date: document.getElementById(`${prefix}PaymentDate`).value,
+          notes: document.getElementById(`${prefix}PaymentNotes`).value
         });
-        await renderDebtModuleSummary();
-        await drawDebts();
+        await renderLedgerModuleSummary(type);
+        await drawLedger(type);
         renderHome();
-        toast(settlesDebt ? "Pembayaran dicatat dan utang lunas." : "Pembayaran dicatat.");
-        await showDebtDetail(debtId);
+        toast(settlesAccount ? `Pembayaran dicatat; ${config.title.toLocaleLowerCase()} lunas.` : "Pembayaran dicatat.");
+        await showLedgerDetail(type, accountId);
       } catch (error) {
         submit.disabled = false;
         reportError(error);
@@ -2374,20 +2430,21 @@ async function recordDebtPayment(debtId) {
   }
 }
 
-async function deleteDebt(debtId) {
+async function deleteLedger(type, accountId) {
+  const config = LEDGER_CONFIGS[type];
   try {
-    const debt = await debtsService.get(debtId);
-    if (!debt) return;
-    const confirmation = debt.payments.length
-      ? `Hapus utang ${debt.lenderName} dan seluruh ${debt.payments.length} riwayat pembayarannya?`
-      : `Hapus utang ${debt.lenderName}?`;
+    const account = await config.service.get(accountId);
+    if (!account) return;
+    const confirmation = account.payments.length
+      ? `Hapus ${config.title.toLocaleLowerCase()} ${account[config.personField]} dan seluruh ${account.payments.length} riwayat pembayarannya?`
+      : `Hapus ${config.title.toLocaleLowerCase()} ${account[config.personField]}?`;
     if (!confirm(confirmation)) return;
-    await debtsService.delete(debtId);
+    await config.service.delete(accountId);
     closeModal();
-    await renderDebtModuleSummary();
-    await drawDebts();
+    await renderLedgerModuleSummary(type);
+    await drawLedger(type);
     renderHome();
-    toast("Utang dan riwayat pembayarannya dihapus.");
+    toast(`${config.title} dan riwayat pembayarannya dihapus.`);
   } catch (error) {
     reportError(error);
   }
@@ -2414,6 +2471,10 @@ async function openModule(name) {
     }
     if (name === "Utang") {
       await openDebts();
+      return;
+    }
+    if (name === "Piutang") {
+      await openReceivables();
       return;
     }
     clearContactListUrls();
@@ -2562,6 +2623,10 @@ document.getElementById("quickAdd").onclick = () => {
       } else if (button.dataset.module === "Utang") {
         void openDebts().then(() => {
           if (activeModule === "Utang") void editDebt();
+        });
+      } else if (button.dataset.module === "Piutang") {
+        void openReceivables().then(() => {
+          if (activeModule === "Piutang") void editReceivable();
         });
       }
       else void editRecord(button.dataset.module);
@@ -2757,6 +2822,8 @@ document.querySelector('[data-tab="search"]').onclick = () => {
     if (familyMember) void openFamilyTree({ memberId: familyMember.dataset.globalFamilyMember });
     const debt = event.target.closest("[data-global-debt]");
     if (debt) void openDebts({ debtId: debt.dataset.globalDebt });
+    const receivable = event.target.closest("[data-global-receivable]");
+    if (receivable) void openReceivables({ receivableId: receivable.dataset.globalReceivable });
   };
   document.getElementById("globalSearch").oninput = async event => {
     const query = event.target.value;
@@ -2775,6 +2842,8 @@ document.querySelector('[data-tab="search"]').onclick = () => {
           ? `<button class="card global-search-document" data-global-family-member="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Pohon Keluarga</small><p class="muted">${esc(item.body || "Buka detail anggota keluarga")}</p></button>`
         : item.store === "debts"
           ? `<button class="card global-search-document" data-global-debt="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Utang</small><p class="muted">${esc(item.body || "Buka detail utang")}</p></button>`
+        : item.store === "receivables"
+          ? `<button class="card global-search-document" data-global-receivable="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Piutang</small><p class="muted">${esc(item.body || "Buka detail piutang")}</p></button>`
         : item.store === "payments"
           ? ""
         : `<article class="card"><strong>${esc(item.title)}</strong><small class="muted"> · ${esc(item.module || item.store)}</small><p class="muted">${esc(item.body || "")}</p></article>`

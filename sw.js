@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "akira-life-shell-";
-const CACHE_NAME = `${CACHE_PREFIX}v8`;
+const CACHE_NAME = `${CACHE_PREFIX}v9`;
 const APP_ROOT = new URL("./", self.registration.scope);
 const APP_INDEX = new URL("./index.html", APP_ROOT).href;
 const ASSETS = [
@@ -11,6 +11,7 @@ const ASSETS = [
   new URL("./contacts.js", APP_ROOT).href,
   new URL("./family-tree.js", APP_ROOT).href,
   new URL("./debts.js", APP_ROOT).href,
+  new URL("./receivables.js", APP_ROOT).href,
   new URL("./app.js", APP_ROOT).href,
   new URL("./manifest.webmanifest", APP_ROOT).href,
   new URL("./icon-192.png", APP_ROOT).href,

@@ -1,7 +1,6 @@
 (() => {
   "use strict";
-
-  const MODULE = "Utang";
+  const paymentQueuesByCore = new WeakMap();
 
   function makeId() {
     if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
@@ -46,59 +45,69 @@
     return total;
   }
 
-  function sumValues(rows, getValue) {
+  function sumValues(rows, getValue, accountLabel) {
     const total = rows.reduce((sum, row) => sum + getValue(row), 0);
-    if (!Number.isSafeInteger(total)) throw new RangeError("Akumulasi utang melampaui batas nominal yang didukung.");
+    if (!Number.isSafeInteger(total)) throw new RangeError(`Akumulasi ${accountLabel.toLocaleLowerCase()} melampaui batas nominal yang didukung.`);
     return total;
   }
 
-  function withTotals(debt, payments, today) {
+  function withTotals(account, payments, today, config) {
     const paidAmount = sumPayments(payments);
-    if (paidAmount > debt.initialAmount) {
-      throw new Error(`Riwayat pembayaran utang ${debt.lenderName} melebihi jumlah utang awal.`);
+    if (paidAmount > account.initialAmount) {
+      throw new Error(`Riwayat pembayaran ${config.accountLabel.toLocaleLowerCase()} ${account[config.nameField]} melebihi nominal awal.`);
     }
-    const remainingAmount = debt.initialAmount - paidAmount;
+    const remainingAmount = account.initialAmount - paidAmount;
     const status = remainingAmount === 0 ? "paid" : paidAmount ? "partial" : "unpaid";
     return {
-      ...debt,
+      ...account,
       paidAmount,
       remainingAmount,
       status,
-      displayStatus: remainingAmount > 0 && debt.dueDate < today ? "overdue" : status
+      displayStatus: remainingAmount > 0 && account.dueDate < today ? "overdue" : status
     };
   }
 
-  function create(core) {
+  function create(core, accountType = "debt") {
     if (!core?.entities) throw new TypeError("Core System utang tidak tersedia.");
-    const paymentQueues = new Map();
+    const config = accountType === "receivable"
+      ? { accountType, storeName: "receivables", nameField: "borrowerName", startDateField: "lentDate", moduleName: "Piutang", accountLabel: "Piutang", nameLabel: "Nama peminjam", amountLabel: "Nominal awal", startDateLabel: "Tanggal uang dipinjamkan" }
+      : accountType === "debt"
+        ? { accountType, storeName: "debts", nameField: "lenderName", startDateField: "loanDate", moduleName: "Utang", accountLabel: "Utang", nameLabel: "Nama pemberi pinjaman", amountLabel: "Jumlah utang awal", startDateLabel: "Tanggal pinjaman" }
+        : null;
+    if (!config) throw new TypeError("Jenis akun ledger tidak didukung.");
+    let paymentQueues = paymentQueuesByCore.get(core);
+    if (!paymentQueues) {
+      paymentQueues = new Map();
+      paymentQueuesByCore.set(core, paymentQueues);
+    }
 
-    async function allPayments(debtId) {
+    async function allPayments(accountId) {
       const rows = await core.entities.list("payments");
-      return rows.filter(payment => payment.accountType === "debt" && payment.accountId === debtId)
+      return rows.filter(payment => payment.accountType === config.accountType && payment.accountId === accountId)
         .sort((left, right) => String(right.date).localeCompare(String(left.date)) ||
           String(right.createdAt || "").localeCompare(String(left.createdAt || "")));
     }
 
-    async function get(debtId, options = {}) {
-      const debt = await core.entities.get("debts", debtId);
-      if (!debt) return undefined;
+    async function get(accountId, options = {}) {
+      const account = await core.entities.get(config.storeName, accountId);
+      if (!account) return undefined;
       const [payments, today] = await Promise.all([
-        allPayments(debtId),
+        allPayments(accountId),
         Promise.resolve(options.today || dayString())
       ]);
-      return { ...withTotals(debt, payments, today), payments };
+      return { ...withTotals(account, payments, today, config), payments };
     }
 
-    function normalizeDebt(input) {
-      if (!input || typeof input !== "object") throw new TypeError("Data utang tidak valid.");
-      const loanDate = validDate(input.loanDate, "Tanggal pinjaman");
+    function normalizeAccount(input) {
+      if (!input || typeof input !== "object") throw new TypeError(`Data ${config.accountLabel.toLocaleLowerCase()} tidak valid.`);
+      const startDate = validDate(input[config.startDateField], config.startDateLabel);
       const dueDate = validDate(input.dueDate, "Tanggal jatuh tempo");
-      if (dueDate < loanDate) throw new TypeError("Tanggal jatuh tempo tidak boleh lebih awal dari tanggal pinjaman.");
+      if (dueDate < startDate) throw new TypeError("Tanggal jatuh tempo tidak boleh lebih awal dari tanggal uang dipinjamkan.");
       return {
-        lenderName: text(input.lenderName, "Nama pemberi pinjaman", 160, true),
+        [config.nameField]: text(input[config.nameField], config.nameLabel, 160, true),
         phone: text(input.phone, "Nomor telepon", 40),
-        initialAmount: amount(input.initialAmount, "Jumlah utang awal"),
-        loanDate,
+        initialAmount: amount(input.initialAmount, config.amountLabel),
+        [config.startDateField]: startDate,
         dueDate,
         description: text(input.description, "Keterangan", 2000),
         notes: text(input.notes, "Catatan", 20_000)
@@ -106,87 +115,91 @@
     }
 
     async function save(input) {
-      const normalized = normalizeDebt(input);
-      const previous = input.id ? await core.entities.get("debts", input.id) : undefined;
-      if (input.id && !previous) throw new Error("Utang yang akan diedit tidak ditemukan.");
+      const normalized = normalizeAccount(input);
+      const previous = input.id ? await core.entities.get(config.storeName, input.id) : undefined;
+      if (input.id && !previous) throw new Error(`${config.accountLabel} yang akan diedit tidak ditemukan.`);
       const payments = previous ? await allPayments(previous.id) : [];
       const paidAmount = sumPayments(payments);
       if (normalized.initialAmount < paidAmount) {
-        throw new TypeError("Jumlah utang awal tidak boleh lebih kecil dari total pembayaran yang sudah tercatat.");
+        throw new TypeError(`${config.amountLabel} tidak boleh lebih kecil dari total pembayaran yang sudah tercatat.`);
       }
       const now = new Date().toISOString();
       const row = {
         ...normalized,
-        title: normalized.lenderName,
+        title: normalized[config.nameField],
         id: previous?.id || makeId(),
         createdAt: previous?.createdAt || now,
         updatedAt: now
       };
-      await core.entities.put("debts", row);
+      await core.entities.put(config.storeName, row);
       return row.id;
     }
 
     async function recordPayment(input) {
-      const debtId = text(input?.debtId, "Utang", 200, true);
-      const debt = await get(debtId);
-      if (!debt) throw new Error("Utang tidak ditemukan.");
+      const accountId = text(input?.accountId ?? input?.debtId ?? input?.receivableId, config.accountLabel, 200, true);
+      const account = await get(accountId);
+      if (!account) throw new Error(`${config.accountLabel} tidak ditemukan.`);
       const paymentAmount = amount(input.amount, "Nominal pembayaran");
-      if (debt.remainingAmount <= 0) throw new TypeError("Utang ini sudah lunas.");
-      if (paymentAmount > debt.remainingAmount) {
-        throw new TypeError("Nominal pembayaran tidak boleh melebihi sisa utang.");
+      if (account.remainingAmount <= 0) throw new TypeError(`${config.accountLabel} ini sudah lunas.`);
+      if (paymentAmount > account.remainingAmount) {
+        throw new TypeError(`Nominal pembayaran tidak boleh melebihi sisa ${config.accountLabel.toLocaleLowerCase()}.`);
       }
       const date = validDate(input.date, "Tanggal pembayaran");
       const row = {
         id: makeId(),
-        accountType: "debt",
-        accountId: debtId,
+        accountType: config.accountType,
+        accountId,
         amount: paymentAmount,
         date,
-        notes: text(input.notes, "Catatan pembayaran", 2000)
+        notes: text(input.notes, "Catatan pembayaran", 2000),
+        createdAt: new Date().toISOString()
       };
       await core.entities.put("payments", row);
       return row.id;
     }
 
     async function addPayment(input) {
-      const debtId = text(input?.debtId, "Utang", 200, true);
-      const previous = paymentQueues.get(debtId) || Promise.resolve();
+      const accountId = text(input?.accountId ?? input?.debtId ?? input?.receivableId, config.accountLabel, 200, true);
+      const queueKey = `${config.accountType}:${accountId}`;
+      const previous = paymentQueues.get(queueKey) || Promise.resolve();
       let release;
       const lock = new Promise(resolve => { release = resolve; });
       const tail = previous.then(() => lock);
-      paymentQueues.set(debtId, tail);
+      paymentQueues.set(queueKey, tail);
       await previous;
       try {
-        return await recordPayment({ ...input, debtId });
+        return await recordPayment({ ...input, accountId });
       } finally {
         release();
-        if (paymentQueues.get(debtId) === tail) paymentQueues.delete(debtId);
+        if (paymentQueues.get(queueKey) === tail) paymentQueues.delete(queueKey);
       }
     }
 
-    async function history(debtId) {
-      if (!await core.entities.get("debts", debtId)) return undefined;
-      return allPayments(debtId);
+    async function history(accountId) {
+      if (!await core.entities.get(config.storeName, accountId)) return undefined;
+      return allPayments(accountId);
     }
 
     async function list(options = {}) {
-      const [debts, payments] = await Promise.all([
-        core.entities.list("debts"),
+      const [accounts, payments] = await Promise.all([
+        core.entities.list(config.storeName),
         core.entities.list("payments")
       ]);
       const today = options.today || dayString();
       const paymentsByDebt = new Map();
       for (const payment of payments) {
-        if (payment.accountType !== "debt") continue;
+        if (payment.accountType !== config.accountType) continue;
         (paymentsByDebt.get(payment.accountId) || paymentsByDebt.set(payment.accountId, []).get(payment.accountId)).push(payment);
       }
       const query = String(options.query || "").trim().toLocaleLowerCase();
-      const rows = debts.map(debt => withTotals(debt, paymentsByDebt.get(debt.id) || [], today))
-        .filter(debt => {
-          if (options.status === "active" && debt.remainingAmount <= 0) return false;
-          if (options.status === "paid" && debt.remainingAmount > 0) return false;
-          if (options.status === "overdue" && debt.displayStatus !== "overdue") return false;
-          return !query || `${debt.lenderName} ${debt.phone || ""} ${debt.description || ""} ${debt.notes || ""}`.toLocaleLowerCase().includes(query);
+      const rows = accounts.map(account => withTotals(account, paymentsByDebt.get(account.id) || [], today, config))
+        .filter(account => {
+          if (options.status === "active" && account.remainingAmount <= 0) return false;
+          if (options.status === "unpaid" && account.status !== "unpaid") return false;
+          if (options.status === "partial" && account.status !== "partial") return false;
+          if (options.status === "paid" && account.remainingAmount > 0) return false;
+          if (options.status === "overdue" && account.displayStatus !== "overdue") return false;
+          return !query || `${account[config.nameField]} ${account.phone || ""} ${account.description || ""} ${account.notes || ""}`.toLocaleLowerCase().includes(query);
         });
       const sortBy = options.sortBy === "amount" ? "amount" : "dueDate";
       const direction = options.direction === "desc" ? -1 : 1;
@@ -206,45 +219,45 @@
       dueSoonLimit.setDate(dueSoonLimit.getDate() + dueSoonDays);
       const dueSoonDate = dayString(dueSoonLimit);
       const [debts, payments] = await Promise.all([
-        core.entities.list("debts"),
+        core.entities.list(config.storeName),
         core.entities.list("payments")
       ]);
-      const debtsById = new Map(debts.map(debt => [debt.id, debt]));
+      const accountsById = new Map(debts.map(account => [account.id, account]));
       const paymentsByDebt = new Map();
       for (const payment of payments) {
-        if (payment.accountType !== "debt") continue;
+        if (payment.accountType !== config.accountType) continue;
         (paymentsByDebt.get(payment.accountId) || paymentsByDebt.set(payment.accountId, []).get(payment.accountId)).push(payment);
       }
-      const rows = debts.map(debt => withTotals(debt, paymentsByDebt.get(debt.id) || [], today));
-      const active = rows.filter(debt => debt.remainingAmount > 0);
-      const recentPayments = payments.filter(payment => payment.accountType === "debt" && debtsById.has(payment.accountId))
+      const rows = debts.map(account => withTotals(account, paymentsByDebt.get(account.id) || [], today, config));
+      const active = rows.filter(account => account.remainingAmount > 0);
+      const recentPayments = payments.filter(payment => payment.accountType === config.accountType && accountsById.has(payment.accountId))
         .sort((left, right) => String(right.date).localeCompare(String(left.date)) ||
           String(right.createdAt || "").localeCompare(String(left.createdAt || "")))
         .slice(0, 5)
-        .map(payment => ({ ...payment, lenderName: debtsById.get(payment.accountId).lenderName }));
+        .map(payment => ({ ...payment, [config.nameField]: accountsById.get(payment.accountId)[config.nameField] }));
       return {
-        totalInitial: sumValues(rows, debt => debt.initialAmount),
-        totalPaid: sumValues(rows, debt => debt.paidAmount),
-        totalRemaining: sumValues(rows, debt => debt.remainingAmount),
+        totalInitial: sumValues(rows, account => account.initialAmount, config.accountLabel),
+        totalPaid: sumValues(rows, account => account.paidAmount, config.accountLabel),
+        totalRemaining: sumValues(rows, account => account.remainingAmount, config.accountLabel),
         activeCount: active.length,
-        dueSoonCount: active.filter(debt => debt.dueDate >= today && debt.dueDate <= dueSoonDate).length,
-        overdueCount: active.filter(debt => debt.dueDate < today).length,
+        dueSoonCount: active.filter(account => account.dueDate >= today && account.dueDate <= dueSoonDate).length,
+        overdueCount: active.filter(account => account.dueDate < today).length,
         recentPayments
       };
     }
 
-    async function remove(debtId) {
-      const debt = await core.entities.get("debts", debtId);
-      if (!debt) return false;
-      const payments = await allPayments(debtId);
+    async function remove(accountId) {
+      const account = await core.entities.get(config.storeName, accountId);
+      if (!account) return false;
+      const payments = await allPayments(accountId);
       const removedPayments = [];
       try {
         for (const payment of payments) {
           await core.entities.delete("payments", payment.id);
           removedPayments.push(payment);
         }
-        const deleted = await core.entities.delete("debts", debtId);
-        if (!deleted) throw new Error("Utang tidak ditemukan saat proses penghapusan.");
+        const deleted = await core.entities.delete(config.storeName, accountId);
+        if (!deleted) throw new Error(`${config.accountLabel} tidak ditemukan saat proses penghapusan.`);
         return true;
       } catch (error) {
         const rollbackErrors = [];
@@ -252,14 +265,14 @@
           try { await core.entities.put("payments", payment); } catch (rollbackError) { rollbackErrors.push(rollbackError); }
         }
         if (rollbackErrors.length) {
-          throw new AggregateError([error, ...rollbackErrors], "Penghapusan utang gagal dan sebagian riwayat pembayaran tidak dapat dipulihkan.");
+          throw new AggregateError([error, ...rollbackErrors], `Penghapusan ${config.accountLabel.toLocaleLowerCase()} gagal dan sebagian riwayat pembayaran tidak dapat dipulihkan.`);
         }
         throw error;
       }
     }
 
     return Object.freeze({
-      MODULE,
+      MODULE: config.moduleName,
       list,
       get,
       save,
@@ -270,5 +283,6 @@
     });
   }
 
-  globalThis.AkiraDebts = Object.freeze({ MODULE, create });
+  globalThis.AkiraLedgers = Object.freeze({ create });
+  globalThis.AkiraDebts = Object.freeze({ MODULE: "Utang", create: core => create(core, "debt") });
 })();

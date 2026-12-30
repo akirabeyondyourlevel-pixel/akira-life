@@ -10,6 +10,8 @@ node --check vault.js
 node --check documents.js
 node --check contacts.js
 node --check family-tree.js
+node --check debts.js
+node --check receivables.js
 node --check app.js
 node --check sw.js
 ```
@@ -36,11 +38,13 @@ node --check sw.js
 
 `tests/debts.test.js` menguji CRUD utang, pembayaran sebagian/penuh dan konkurensi, validasi tanggal/nominal serta larangan membayar melebihi sisa, total/status/saldo, dashboard jatuh tempo, filter/sort/pencarian, riwayat pembayaran persisten, penghapusan utang dengan relasi pembayaran, dan backup/restore.
 
+`tests/receivables.test.js` menguji CRUD piutang, validasi nominal/tanggal, pembayaran sebagian/penuh/berlebih, antrean pembayaran dari beberapa service, total/status/saldo, dashboard jatuh tempo, filter/sort/pencarian, relasi ID, riwayat setelah reopen, serta backup/restore.
+
 `tests/pwa.test.js` memeriksa URL manifest/aset pada subpath GitHub Pages dan mensimulasikan install/activate/fallback navigasi service worker.
 
 ## Hasil terakhir
 
-Node.js v24.22.2: **12 test lulus, 0 gagal** untuk Core, Vault, Documents, Contacts, Family Tree, Debt, dan PWA. Syntax check `debts.js`, `app.js`, dan `sw.js`, serta `git diff --check` lulus. Instalasi dependency dev sebelumnya melaporkan 0 vulnerability.
+Node.js v24.22.2: **13 test lulus, 0 gagal** untuk Core, Vault, Documents, Contacts, Family Tree, Debt, Receivables, dan PWA. Syntax check seluruh skrip aplikasi serta `git diff --check` lulus. Instalasi dependency dev sebelumnya melaporkan 0 vulnerability.
 
 ## Batas pengujian
 

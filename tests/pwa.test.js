@@ -73,6 +73,7 @@ test("service worker precaches the subpath shell and falls back to the app offli
   assert.ok([...cacheEntries.keys()].some(url => url.endsWith("/akira-life/contacts.js")));
   assert.ok([...cacheEntries.keys()].some(url => url.endsWith("/akira-life/family-tree.js")));
   assert.ok([...cacheEntries.keys()].some(url => url.endsWith("/akira-life/debts.js")));
+  assert.ok([...cacheEntries.keys()].some(url => url.endsWith("/akira-life/receivables.js")));
 
   let activate;
   handlers.activate({ waitUntil: promise => { activate = promise; } });

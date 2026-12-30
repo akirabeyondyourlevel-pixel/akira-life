@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — Modul 6: Receivables
+
+- Tambahkan pengelolaan piutang lokal untuk peminjam, nominal, tanggal dipinjamkan/jatuh tempo, keterangan, dan catatan dengan CRUD serta validasi.
+- Gunakan layanan ledger bersama Debt dan Core store `receivables`; pembayaran menyimpan nominal/tanggal/catatan pada relasi ID `accountType: receivable`.
+- Hitung jumlah diterima, sisa, dan status dari seluruh transaksi; tolak pembayaran berlebih dan serialisasi pembayaran bersamaan per piutang.
+- Tambahkan ringkasan dashboard, pembayaran terbaru, pencarian, filter status, pengurutan nominal/jatuh tempo, detail riwayat, serta konfirmasi pembayaran dan penghapusan.
+- Integrasikan Piutang ke quick-add, navigasi, pencarian global, backup/restore IndexedDB, dan precache PWA tanpa database atau layanan eksternal baru.
+- Tambahkan pengujian piutang untuk CRUD, pembayaran, konkurensi, saldo/status, jatuh tempo, persistence, pencarian, dan backup/restore.
+
 ## Unreleased — Modul 5: Debt
 
 - Implementasikan pengelolaan utang lokal dengan tambah/detail/edit/hapus, validasi data, konfirmasi penghapusan, serta pencarian dan filter.
