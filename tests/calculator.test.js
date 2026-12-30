@@ -122,3 +122,16 @@ test("mobile calculator layout reserves space above bottom navigation and scales
   assert.match(cssSource, /min-height:\s*clamp\(38px, 5\.4dvh, 48px\)/);
   assert.match(cssSource, /max-height:\s*760px/);
 });
+
+
+test("calculator keypad retains focus on the read-only display without restoring editable text input", async () => {
+  const appSource = await fs.readFile(new URL("../app.js", import.meta.url), "utf8");
+  const keypadStart = appSource.indexOf('panel.querySelector(".calculator-keypad").onclick');
+  const copyHandlerStart = appSource.indexOf('document.getElementById("copyCalculatorResult").onclick', keypadStart);
+  assert.notEqual(keypadStart, -1);
+  assert.notEqual(copyHandlerStart, -1);
+  const keypadHandler = appSource.slice(keypadStart, copyHandlerStart);
+  assert.match(keypadHandler, /input\.value = calculatorExpression/);
+  assert.match(keypadHandler, /input\.focus\(\)/);
+  assert.doesNotMatch(appSource, /id="calculatorExpression"[^>]*inputmode="decimal"/);
+});
