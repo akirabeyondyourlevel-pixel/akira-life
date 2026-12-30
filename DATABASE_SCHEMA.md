@@ -35,7 +35,7 @@ Semua entitas memakai keyPath `id` kecuali `settings`, `appMeta`, dan `vaultMeta
 | `albums` | Metadata album | `byName`, `byUpdatedAt` |
 | `media` | Blob dokumen/foto/video dengan metadata MIME/ukuran/owner/album | `byOwnerStore`, `byOwnerId`, `byAlbumId`, `byMimeType`, `byCreatedAt` |
 
-Store khusus modul sudah tersedia sebagai struktur/API, tetapi tidak seluruhnya sudah dihubungkan ke UI dan memiliki field domain final.
+Store khusus modul sudah tersedia sebagai struktur/API, tetapi tidak seluruhnya sudah dihubungkan ke UI dan memiliki field domain final. AKIRA Studio memakai store yang sudah ada: `brands` untuk workspace, `brandAssets`/`media` untuk logo dan lampiran, serta `records` generik dengan module `AKIRA Studio` dan kind proyek/tugas/catatan. Tidak ada perubahan schema version atau object store.
 
 ## Bentuk data penting
 
@@ -44,6 +44,7 @@ Store khusus modul sudah tersedia sebagai struktur/API, tetapi tidak seluruhnya 
 - `settings` menyimpan `{key:"app",value:{name,banner,hidden,order,dark,language}}`.
 - `vaultMeta` menyimpan salt, jumlah iterasi PBKDF2, wrapped DEK dengan kata sandi, dan wrapped DEK dengan recovery key.
 - `media` menyimpan `{id,name,mimeType,size,blob,ownerStore,ownerId,albumId,createdAt,updatedAt}`. Blob tetap Blob, tidak dikonversi ke base64.
+- Workspace AKIRA Studio menyimpan identitas/kategori/status dalam `brands` dan menandai `studioWorkspace`; logo menunjuk ke `media` lewat `logoMediaId`. Proyek, tugas, dan catatan brand adalah record Core biasa dengan `created` numerik (untuk validasi backup) serta `brandId`/`projectId` berbasis ID. Lampiran Studio memakai `brandAssets` dan Blob `media` dengan owner yang diverifikasi Core.
 - Dokumen menyimpan Blob di store `media`, dengan `ownerStore: "documents"` dan `ownerId` yang merujuk ke metadata `documents`; row dokumen memegang `mediaId`. Semua bagian masuk backup yang sama.
 - Data pembayaran menggunakan integer rupiah aman (`Number.isSafeInteger`) dan `accountType` (`debt`/`receivable`) + `accountId`.
 

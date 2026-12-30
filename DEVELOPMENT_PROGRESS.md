@@ -1,6 +1,16 @@
 # AKIRA LIFE — Progres Pengembangan
 
-## Status saat ini: Modul 9 — Schedule
+## Status saat ini: Modul 10 — AKIRA Studio
+
+- [x] AKIRA Studio memakai store Core `brands`, `brandAssets`, `media`, generic `records`, dan `activity`; tanpa database, object store, atau backup baru.
+- [x] Dashboard Studio merangkum workspace, proyek, tugas aktif/selesai, tenggat, dan aktivitas; empat slot workspace awal disediakan tanpa membuat data brand/statistik fiktif.
+- [x] Workspace memiliki identitas, deskripsi, kategori bisnis, status aktif/arsip, logo Blob opsional; dapat dibuat, diedit, diarsipkan, dan diaktifkan kembali.
+- [x] Proyek per brand mendukung CRUD, validasi status/prioritas/tanggal, pencarian, filter, pengurutan, serta progres dari status dan jumlah tugas yang selesai.
+- [x] Tugas mendukung CRUD, completion, brand/proyek tervalidasi, prioritas, deadline, filter/sort, dan sinkronisasi pengingat satu-kali ke Core Schedule.
+- [x] Catatan brand dan lampiran gambar/dokumen tersimpan terpisah per ID brand; aset sebagai Blob Core dapat dilihat sesuai dukungan browser, diunduh, dan dihapus dengan proteksi relasi.
+- [x] Global search, dashboard utama, quick-add, aktivitas, offline precache PWA, dan backup/restore `.akirabackup` terintegrasi.
+- [x] Jalankan suite regresi seluruh modul setelah AKIRA Studio.
+- [x] Dokumentasi arsitektur, skema, pengujian, progres, dan changelog diperbarui.
 
 - [x] Branch kerja `akira-life-development`; checkpoint awal dan tahap persiapan tetap tersedia.
 - [x] IndexedDB berversi, object store modul, indeks, transaksi, migrasi localStorage satu kali.
@@ -50,13 +60,13 @@
 - [x] Jadwal berulang harian, mingguan, bulanan, tahunan, interval khusus, validasi waktu lokal, dan peringatan bentrok yang dapat dioverride.
 - [x] Pengingat per jadwal, izin Notification API hanya melalui aksi pengguna, fallback tray in-app, dan batasan timer/background dijelaskan di UI.
 - [x] Schedule terhubung ke dashboard, quick-add, global search, backup/restore Core, dan precache PWA.
-- [ ] Jalankan suite regresi seluruh modul setelah Schedule.
+- [x] Suite regresi seluruh modul setelah Schedule lulus pada validasi Modul 10.
 - [x] Dokumentasi arsitektur, skema, testing, recovery, progres, dan changelog diperbarui.
 - [ ] Verifikasi pada browser native dan deployment GitHub Pages.
 
 ## Belum selesai
 
-- UI/form domain khusus AKIRA Studio, Portofolio, dan Galeri masih memakai CRUD generik.
+- UI/form domain khusus Portofolio dan Galeri masih memakai CRUD generik.
 - Global search yang menavigasikan hasil ke layar detail modul generik lain.
 - UI pengaturan folder/media yang lengkap, lokalisasi Inggris, dan konfigurasi dashboard lebih lanjut.
 - Uji install, quota, restart browser, migrasi nyata dari data localStorage, dan service worker pada Chrome/Android.
@@ -66,14 +76,14 @@
 
 1. Uji Core System pada browser HTTPS/localhost nyata, termasuk restore gagal dan migrasi dari profil lama.
 2. Implementasikan Galeri menggunakan API Core.
-3. Implementasikan AKIRA Studio dan Portofolio; integrasikan aset/media.
+3. Implementasikan Portofolio; integrasikan aset/media.
 4. Selesaikan navigasi detail modul generik lain, pengaturan, bahasa, dan aksesibilitas.
 5. Jalankan regression test seluruh modul, install/offline/update PWA, dan uji GitHub Pages pada subpath.
 
 ## Hasil validasi Core System
 
-- `node --check` untuk seluruh skrip aplikasi dan test, termasuk `schedule.js`: lulus.
-- `npm test`: 20 lulus, 0 gagal (Core, Vault, Documents, Contacts, Family Tree, Debt, Receivables, Calculator, Notes, Schedule, dan PWA).
+- Syntax check seluruh JavaScript aplikasi dan test, termasuk `studio.js`: lulus.
+- `npm test`: 21 test lulus, 0 gagal (Core, Vault, Documents, Contacts, Family Tree, Debt, Receivables, Calculator, Notes, Schedule, Studio, dan PWA).
 - `git diff --check`: lulus.
 - `npm install`: 0 vulnerability dilaporkan.
 - `fake-indexeddb` menguji API IndexedDB tetapi bukan implementasi browser native. Tidak ada Chromium/Firefox di lingkungan ini, sehingga pengujian UI/browser, persistence lintas proses browser, quota native, installability, dan deployment belum dilakukan. Rincian ada di [TESTING.md](./TESTING.md).

@@ -2,7 +2,7 @@
 
 ## Status implementasi
 
-Core System berjalan di browser dan tidak memerlukan backend/CDN. `core.js` menyediakan IndexedDB, migrasi, penyimpanan entitas dan Blob, enkripsi Vault, pencarian dasar, serta backup/restore. `app.js` memakai Core API; fallback penyimpanan utama ke localStorage tidak ada. UI khusus tersedia untuk Vault dan Documents; menu lainnya masih generik.
+Core System berjalan di browser dan tidak memerlukan backend/CDN. `core.js` menyediakan IndexedDB, migrasi, penyimpanan entitas dan Blob, enkripsi Vault, pencarian dasar, serta backup/restore. `app.js` memakai Core API; fallback penyimpanan utama ke localStorage tidak ada. UI domain khusus tersedia untuk Vault, Documents, Contacts, Family Tree, Debt, Receivables, Calculator, Notes, Schedule, dan AKIRA Studio.
 
 ## Lapisan aplikasi
 
@@ -41,6 +41,15 @@ Store `records` menyimpan record generik untuk UI yang sudah ada. Store khusus e
 - Preview memakai browser untuk PDF/gambar, menampilkan TXT/SVG sebagai teks (SVG tidak dieksekusi), dan membatasi teks pratinjau sampai 1 MiB. Format Office diunduh untuk dibuka dengan aplikasi yang sesuai karena tidak ada parser/runtime eksternal.
 - Metadata menyimpan nama, ukuran, MIME, ekstensi, waktu upload, kategori, folder, dan ID media. Media terhubung ke owner `documents`; rename menyelaraskan nama metadata, dan hapus melepas referensi dengan rollback jika langkah penghapusan gagal.
 - Backup Core sudah mencakup store dokumen dan Blob media; validasi restore memeriksa referensi sebelum transaksi atomik.
+
+## AKIRA Studio
+
+- `studio.js` menggunakan object store Core `brands` untuk workspace, `brandAssets` dan `media` untuk lampiran/logo Blob, serta `records` dengan `module: "AKIRA Studio"` dan `kind` (`project`, `task`, `brandNote`) untuk data proyek, tugas, dan catatan. Tidak ada database atau object store baru.
+- Workspace menandai data yang dikelola Studio, memakai ID brand sebagai relasi, serta dapat diarsipkan/diaktifkan tanpa menghapus data. Empat slot awal adalah affordance kosong, bukan brand atau statistik buatan; aplikasi tidak mengasumsikan nama brand yang belum dikonfigurasi.
+- List dan statistik dihitung dari record aktual. Progres proyek diturunkan dari jumlah tugas selesai; workspace arsip menolak perubahan proyek/tugas/catatan/aset (tetap dapat diaktifkan kembali), dan proyek yang masih berisi tugas tidak dapat dihapus.
+- Tugas yang memiliki deadline dan pengingat membuat jadwal satu-kali lewat layanan Schedule Core. Penandaan selesai menyelaraskan status agenda dan penghapusan tugas menghapus agenda terkait. Izin notifikasi tetap mengikuti aksi opt-in dan batasan browser Schedule.
+- Aset punya row `brandAssets` dan `mediaId` dengan `ownerStore: "brandAssets"`/`ownerId`; penghapusan melepas referensi sebelum menghapus Blob. Core backup/restore mencakup semua record, brand, agenda, metadata aset, dan konten Blob yang sama.
+- Pencarian global memakai judul/body record Studio melalui Core search. UI mengarahkan hasil proyek/tugas/catatan ke workspace terkait; data bisnis tidak dikirim ke server.
 
 Data modul lain **belum dienkripsi saat tersimpan di perangkat**. Backup penuh dienkripsi, tetapi jangan menganggap semua object store telah dienkripsi at-rest.
 

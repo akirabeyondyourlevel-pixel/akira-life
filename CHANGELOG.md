@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — Modul 10: AKIRA Studio
+
+- Implementasikan dashboard Studio dengan statistik dari data tersimpan, empat slot workspace awal, ringkasan progres, tugas mendekati tenggat, dan aktivitas nyata.
+- Gunakan Core `brands`, `brandAssets`, `media`, generic `records`, dan `activity`; workspace bisa diedit, diarsipkan, dan diaktifkan tanpa menghapus relasi brand yang ada.
+- Tambahkan logo brand opsional sebagai Blob Core serta workspace terpisah untuk proyek, tugas, catatan, dan aset.
+- Tambahkan CRUD proyek dan tugas, validasi brand/proyek berdasarkan ID, status/prioritas, filter, pencarian, sorting, dan progres proyek dari tugas aktual.
+- Sinkronkan pengingat tugas opsional sebagai agenda sekali-jalan di modul Schedule; perubahan penyelesaian dan penghapusan tugas memperbarui agenda terkait.
+- Simpan catatan brand serta lampiran gambar/dokumen sebagai Blob terhubung di Core; dukung preview browser yang aman, unduh, dan hapus dengan konfirmasi.
+- Hubungkan Studio ke dashboard utama, quick-add, global search, aktivitas, backup/restore `.akirabackup`, serta precache PWA offline tanpa database atau layanan luar.
+- Tambahkan pengujian Studio untuk CRUD, pemisahan workspace, relasi ID, pencarian/filter/sorting, progress/deadline, reminder, Blob, persistence, dan backup/restore.
+
 ## Unreleased — Modul 9: Schedule
 
 - Implementasikan CRUD jadwal dengan kategori, lokasi, deskripsi, warna, waktu lokal, status selesai, pencarian, filter, sorting, dan konfirmasi hapus.

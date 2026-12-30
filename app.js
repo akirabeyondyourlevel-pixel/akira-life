@@ -15,6 +15,7 @@ const receivablesService = globalThis.AkiraReceivables && storage ? globalThis.A
 const calculatorService = globalThis.AkiraCalculator && storage ? globalThis.AkiraCalculator.create(storage) : null;
 const notesService = globalThis.AkiraNotes && storage ? globalThis.AkiraNotes.create(storage) : null;
 const scheduleService = globalThis.AkiraSchedule && storage ? globalThis.AkiraSchedule.create(storage) : null;
+const studioService = globalThis.AkiraStudio && storage ? globalThis.AkiraStudio.create(storage, scheduleService) : null;
 const LEDGER_CONFIGS = {
   debt: { service: debtsService, title: "Utang", personField: "lenderName", dateField: "loanDate", partyLabel: "Pemberi pinjaman", amountLabel: "Jumlah utang awal", startDateLabel: "Tanggal pinjaman", startDateHelp: "Tanggal pinjaman", dashboardId: "debtDashboard", idOption: "debtId" },
   receivable: { service: receivablesService, title: "Piutang", personField: "borrowerName", dateField: "lentDate", partyLabel: "Peminjam", amountLabel: "Nominal awal", startDateLabel: "Tanggal uang dipinjamkan", dashboardId: "receivableDashboard" }
@@ -77,6 +78,13 @@ let scheduleReminderNotices = [];
 let scheduleReminderChecking = false;
 let scheduleReminderMonitorStarted = false;
 const scheduleReminderSeen = new Set();
+let studioBrandId = "";
+let studioTab = "overview";
+let studioQuery = "";
+let studioProjectFilters = { status: "", sortBy: "updatedAt" };
+let studioTaskFilters = { brandId: "", status: "", priority: "", projectId: "", dueBefore: "", sortBy: "deadline" };
+let studioUrls = [];
+let activeStudioModalUrl = null;
 let booting = false;
 let isReady = false;
 
@@ -147,6 +155,7 @@ function renderHome() {
   void renderReceivableDashboard();
   void renderNotesDashboard();
   void renderScheduleDashboard();
+  void renderStudioDashboard();
 }
 
 function formatRupiah(value) {
@@ -468,10 +477,12 @@ function showHome() {
   if (!confirmNoteDiscard()) return;
   clearContactListUrls();
   clearFamilyTreePhotoUrls();
+  clearStudioUrls();
   activeModule = null;
   document.getElementById("main").classList.remove("hidden");
   document.getElementById("view").classList.add("hidden");
   document.querySelectorAll(".nav-item").forEach(button => button.classList.toggle("active", button.dataset.tab === "home"));
+  void renderStudioDashboard();
 }
 
 async function openVault() {
@@ -3467,6 +3478,577 @@ async function renderNotesDashboard() {
   }
 }
 
+function studioStatusLabel(status) {
+  return ({
+    idea: "Ide",
+    planning: "Perencanaan",
+    active: "Berjalan",
+    paused: "Tertunda",
+    completed: "Selesai",
+    cancelled: "Dibatalkan",
+    archived: "Diarsipkan",
+    open: "Aktif"
+  })[status] || status || "—";
+}
+
+function studioPriorityLabel(priority) {
+  return ({ low: "Rendah", medium: "Sedang", high: "Tinggi" })[priority] || "Sedang";
+}
+
+function studioDisplayDate(value) {
+  if (!value) return "Tanpa deadline";
+  const parsed = new Date(`${value}T12:00:00`);
+  return Number.isFinite(parsed.getTime()) ? new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric" }).format(parsed) : value;
+}
+
+function clearStudioUrls() {
+  for (const url of studioUrls) URL.revokeObjectURL(url);
+  studioUrls = [];
+  activeStudioModalUrl = null;
+}
+
+async function studioMediaUrl(mediaId) {
+  if (!mediaId) return "";
+  const media = await storage.media.get(mediaId);
+  if (!media?.blob) return "";
+  const url = URL.createObjectURL(media.blob);
+  studioUrls.push(url);
+  return url;
+}
+
+async function renderStudioDashboard() {
+  const container = document.getElementById("studioDashboard");
+  if (!container || !studioService) return;
+  try {
+    const summary = await studioService.dashboard();
+    container.innerHTML = `<div class="section-head"><h2>AKIRA Studio</h2><button class="text-btn" data-studio-dashboard-open>Buka Studio</button></div>
+      <div class="studio-home-stats"><span><strong>${summary.workspaces.length}</strong> workspace</span><span><strong>${summary.projectCount}</strong> proyek</span><span><strong>${summary.activeTaskCount}</strong> tugas aktif</span></div>
+      <p class="muted">${summary.upcomingTaskCount} tenggat 7 hari ke depan · ${summary.overdueTaskCount} tugas terlambat</p>
+      <button class="secondary studio-home-open" data-studio-dashboard-open>Kelola workspace, proyek, dan tugas</button>`;
+    container.onclick = event => {
+      if (event.target.closest("[data-studio-dashboard-open]")) void openStudio();
+    };
+  } catch (error) {
+    reportError(error);
+    container.innerHTML = `<div class="section-head"><h2>AKIRA Studio</h2></div><p class="error-state">Ringkasan Studio tidak dapat dimuat. ${esc(error?.message || "")}</p><button class="secondary" data-studio-dashboard-retry>Coba lagi</button>`;
+    container.querySelector("[data-studio-dashboard-retry]").onclick = () => void renderStudioDashboard();
+  }
+}
+
+async function drawStudio() {
+  if (!studioService) throw new Error("Core System AKIRA Studio tidak tersedia.");
+  clearStudioUrls();
+  const view = document.getElementById("view");
+  const [summary, workspaces, projects, tasks, notes] = await Promise.all([
+    studioService.dashboard(), studioService.listWorkspaces(), studioService.listProjects(),
+    studioService.listTasks(), studioService.listNotes()
+  ]);
+  const selected = studioBrandId ? workspaces.find(item => item.id === studioBrandId) : null;
+  if (studioBrandId && !selected) studioBrandId = "";
+  const current = studioBrandId ? workspaces.find(item => item.id === studioBrandId) : null;
+  const workspaceArchived = current?.status === "archived";
+  const brandProjects = current ? projects.filter(item => item.brandId === current.id) : projects;
+  const brandTasks = current ? tasks.filter(item => item.brandId === current.id) : tasks;
+  const brandNotes = current ? notes.filter(item => item.brandId === current.id) : notes;
+  const query = studioQuery.trim().toLocaleLowerCase();
+  const studioToday = scheduleDateKey(new Date());
+  const filteredProjects = brandProjects.filter(item =>
+    (!studioProjectFilters.status || item.status === studioProjectFilters.status) &&
+    (!query || `${item.title} ${item.body || ""} ${item.brandName}`.toLocaleLowerCase().includes(query)));
+  filteredProjects.sort((left, right) => studioProjectFilters.sortBy === "name" ? left.title.localeCompare(right.title, "id")
+    : studioProjectFilters.sortBy === "deadline" ? (left.deadline || "9999").localeCompare(right.deadline || "9999")
+      : String(right.updatedAt || "").localeCompare(String(left.updatedAt || "")));
+  const filteredTasks = brandTasks.filter(item =>
+    (current || !studioTaskFilters.brandId || item.brandId === studioTaskFilters.brandId) &&
+    (!studioTaskFilters.status || (studioTaskFilters.status === "open" ? !item.completed : studioTaskFilters.status === "completed" ? item.completed :
+      studioTaskFilters.status === "overdue" ? !item.completed && item.dueDate && item.dueDate < studioToday :
+        !item.completed && item.dueDate && item.dueDate >= studioToday)) &&
+    (!studioTaskFilters.priority || item.priority === studioTaskFilters.priority) &&
+    (!studioTaskFilters.projectId || item.projectId === studioTaskFilters.projectId) &&
+    (!studioTaskFilters.dueBefore || item.dueDate && item.dueDate <= studioTaskFilters.dueBefore) &&
+    (!query || `${item.title} ${item.body || ""} ${item.brandName} ${item.projectName}`.toLocaleLowerCase().includes(query)));
+  filteredTasks.sort((left, right) => studioTaskFilters.sortBy === "priority"
+    ? ({ high: 0, medium: 1, low: 2 }[left.priority] - { high: 0, medium: 1, low: 2 }[right.priority])
+    : studioTaskFilters.sortBy === "title" ? left.title.localeCompare(right.title, "id")
+      : (left.dueDate || "9999").localeCompare(right.dueDate || "9999"));
+  const projectRows = filteredProjects.length
+    ? filteredProjects.map(project => `<article class="card studio-project-card">
+        <div class="studio-card-title"><button class="studio-title-link" data-studio-project-detail="${esc(project.id)}"><strong>${esc(project.title)}</strong></button><span class="studio-status studio-status-${esc(project.status)}">${esc(studioStatusLabel(project.status))}</span></div>
+        <p class="muted">${current ? "" : `${esc(project.brandName)} · `}${esc(project.category || "Tanpa kategori")} · ${esc(studioPriorityLabel(project.priority))}</p>
+        <div class="studio-progress"><span style="width:${project.progress}%"></span></div><small>${project.progress}% · ${project.completedTaskCount}/${project.taskCount} tugas selesai · ${esc(studioDisplayDate(project.deadline))}</small>
+        <div class="record-actions"><button class="mini" data-studio-project-edit="${esc(project.id)}" ${workspaces.find(brand => brand.id === project.brandId)?.status === "archived" ? "disabled" : ""}>Edit</button><button class="mini danger" data-studio-project-delete="${esc(project.id)}">Hapus</button></div>
+      </article>`).join("")
+    : '<div class="card empty-state"><strong>Belum ada proyek</strong><p>Buat proyek untuk melihat progres nyata dari tugas yang ditautkan.</p></div>';
+  const taskRows = filteredTasks.length
+    ? filteredTasks.map(task => `<article class="studio-task-row ${task.completed ? "studio-task-done" : ""}">
+        <label><input type="checkbox" data-studio-task-toggle="${esc(task.id)}" ${task.completed ? "checked" : ""} ${workspaces.find(brand => brand.id === task.brandId)?.status === "archived" ? "disabled" : ""}><span><strong>${esc(task.title)}</strong><small>${current ? "" : `${esc(task.brandName)} · `}${esc(task.projectName || "Tanpa proyek")} · ${esc(studioPriorityLabel(task.priority))} · ${esc(studioDisplayDate(task.dueDate))}${task.dueTime ? ` ${esc(task.dueTime)}` : ""}</small></span></label>
+        <div class="record-actions"><button class="mini" data-studio-task-edit="${esc(task.id)}" ${workspaces.find(brand => brand.id === task.brandId)?.status === "archived" ? "disabled" : ""}>Edit</button><button class="mini danger" data-studio-task-delete="${esc(task.id)}">Hapus</button></div>
+      </article>`).join("")
+    : '<div class="empty-state"><strong>Belum ada tugas pada filter ini</strong><p>Tugas dan deadline tersimpan lokal di perangkat ini.</p></div>';
+  let workspaceCards = "";
+  for (const brand of workspaces) {
+    const logo = await studioMediaUrl(brand.logoMediaId);
+    const projectCount = projects.filter(item => item.brandId === brand.id).length;
+    const taskCount = tasks.filter(item => item.brandId === brand.id && !item.completed).length;
+    workspaceCards += `<button class="studio-workspace-card ${brand.status === "archived" ? "studio-workspace-archived" : ""}" data-studio-brand="${esc(brand.id)}">
+      <span class="studio-workspace-avatar">${logo ? `<img src="${esc(logo)}" alt="">` : esc(brand.name.slice(0, 1).toUpperCase())}</span>
+      <span class="studio-workspace-copy"><strong>${esc(brand.name)}</strong><small>${esc(brand.businessCategory || "Kategori belum diatur")} · ${brand.status === "archived" ? "Diarsipkan" : "Aktif"}</small><small>${projectCount} proyek · ${taskCount} tugas aktif</small></span>
+      <span aria-hidden="true">›</span>
+    </button>`;
+  }
+  const workspaceSlots = Array.from({ length: Math.max(0, 4 - workspaces.length) }, (_, index) => workspaces.length + index + 1)
+    .map(slot => `<button class="studio-workspace-slot" data-studio-workspace-new><span>＋</span><strong>Workspace ${slot}</strong><small>Atur nama, kategori, dan identitas brand</small></button>`).join("");
+  const recent = summary.recentActivity.length
+    ? summary.recentActivity.map(item => `<div class="studio-activity-row"><strong>${esc(item.title)}</strong><small>${esc(item.brandName || "AKIRA Studio")} · ${new Date(item.created).toLocaleString("id-ID")}</small></div>`).join("")
+    : '<p class="muted">Aktivitas Studio akan muncul setelah workspace, proyek, atau tugas dikelola.</p>';
+  const workspaceView = current ? `
+    <section class="card studio-workspace-profile">
+      <div class="studio-profile-head"><div class="studio-workspace-avatar studio-workspace-avatar-large">${await studioMediaUrl(current.logoMediaId).then(url => url ? `<img src="${esc(url)}" alt="">` : esc(current.name.slice(0, 1).toUpperCase()))}</div>
+        <div><h2>${esc(current.name)}</h2><p class="muted">${esc(current.businessCategory)} · ${current.status === "archived" ? "Diarsipkan" : "Aktif"}</p></div></div>
+      <p>${esc(current.description || "Belum ada deskripsi workspace.")}</p>
+      ${workspaceArchived ? '<p class="muted">Workspace diarsipkan dan hanya-baca. Aktifkan kembali untuk mengubah data.</p>' : ""}
+      <div class="action-row studio-action-row"><button class="primary" data-studio-project-new ${workspaceArchived ? "disabled" : ""}>＋ Proyek</button><button class="secondary" data-studio-task-new ${workspaceArchived ? "disabled" : ""}>＋ Tugas</button><button class="secondary" data-studio-note-new ${workspaceArchived ? "disabled" : ""}>＋ Catatan</button><button class="secondary" data-studio-asset-new ${workspaceArchived ? "disabled" : ""}>＋ Lampiran</button></div>
+      <div class="record-actions"><button class="mini" data-studio-workspace-edit="${esc(current.id)}">Edit workspace</button>
+        ${current.status === "archived" ? `<button class="mini" data-studio-workspace-activate="${esc(current.id)}">Aktifkan kembali</button>` : `<button class="mini" data-studio-workspace-archive="${esc(current.id)}">Arsipkan</button>`}</div>
+    </section>
+    <div class="studio-tabs" role="tablist">
+      ${["overview", "projects", "tasks", "notes", "assets"].map(tab => `<button role="tab" aria-selected="${studioTab === tab}" data-studio-tab="${tab}">${({ overview: "Ringkasan", projects: `Proyek (${brandProjects.length})`, tasks: `Tugas (${brandTasks.length})`, notes: `Catatan (${brandNotes.length})`, assets: "Aset" })[tab]}</button>`).join("")}
+    </div>
+    ${studioTab === "projects" || studioTab === "overview" ? `<section class="studio-section"><div class="section-head"><h2>Proyek</h2><button class="text-btn" data-studio-project-new ${workspaceArchived ? "disabled" : ""}>＋ Tambah</button></div>${drawStudioProjectFilters()}${projectRows}</section>` : ""}
+    ${studioTab === "tasks" || studioTab === "overview" ? `<section class="studio-section"><div class="section-head"><h2>Tugas</h2><button class="text-btn" data-studio-task-new ${workspaceArchived ? "disabled" : ""}>＋ Tambah</button></div>
+      ${drawStudioTaskFilters(current, workspaces, brandProjects)}${taskRows}</section>` : ""}
+    ${studioTab === "notes" || studioTab === "overview" ? `<section class="studio-section"><div class="section-head"><h2>Catatan brand</h2><button class="text-btn" data-studio-note-new ${workspaceArchived ? "disabled" : ""}>＋ Tambah</button></div>
+      ${brandNotes.length ? brandNotes.map(note => `<article class="card studio-note-card"><div><strong>${esc(note.title)}</strong><small>${esc(new Date(note.updatedAt).toLocaleString("id-ID"))}</small><p>${esc(note.content)}</p></div><div class="record-actions"><button class="mini" data-studio-note-edit="${esc(note.id)}" ${workspaceArchived ? "disabled" : ""}>Edit</button><button class="mini danger" data-studio-note-delete="${esc(note.id)}">Hapus</button></div></article>`).join("") : '<div class="empty-state"><strong>Belum ada catatan brand</strong><p>Catat referensi, strategi, dan ide khusus workspace ini.</p></div>'}</section>` : ""}
+    ${studioTab === "assets" || studioTab === "overview" ? `<section class="studio-section"><div class="section-head"><h2>Aset brand</h2><button class="text-btn" data-studio-asset-new ${workspaceArchived ? "disabled" : ""}>＋ Unggah</button></div>${await drawStudioAssets(current.id)}</section>` : ""}
+  ` : "";
+  view.innerHTML = `<div class="view-title"><button class="back" data-studio-home>←</button><h1>AKIRA Studio</h1><button class="primary" data-studio-workspace-new>＋ Workspace</button></div>
+    ${current ? `<div class="studio-breadcrumb"><button class="text-btn" data-studio-home>Semua workspace</button><span>›</span><strong>${esc(current.name)}</strong></div>${workspaceView}` : `
+      <section class="studio-summary-grid">
+        <div class="card"><small>Workspace</small><strong>${summary.workspaces.length}</strong></div><div class="card"><small>Proyek</small><strong>${summary.projectCount}</strong></div>
+        <div class="card"><small>Tugas aktif</small><strong>${summary.activeTaskCount}</strong></div><div class="card"><small>Tugas selesai</small><strong>${summary.completedTaskCount}</strong></div>
+        <div class="card"><small>Terlambat</small><strong>${summary.overdueTaskCount}</strong></div><div class="card"><small>Deadline 7 hari</small><strong>${summary.upcomingTaskCount}</strong></div>
+      </section>
+      <section class="card studio-workspaces"><div class="section-head"><h2>Brand workspace</h2><button class="text-btn" data-studio-workspace-new>＋ Tambah</button></div>
+        <p class="muted">Data brand yang sudah ada tetap dipertahankan. Slot workspace kosong dapat diisi dengan nama dan kategori bisnis milikmu.</p>
+        ${workspaceCards || '<div class="empty-state"><strong>Belum ada workspace brand</strong><p>Buat workspace untuk memisahkan proyek, tugas, catatan, dan aset.</p></div>'}
+        ${workspaceSlots}
+      </section>
+      ${drawStudioProjectFilters()}
+      <div class="action-row"><button class="primary" data-studio-project-new ${workspaces.length ? "" : "disabled"}>＋ Proyek</button><button class="secondary" data-studio-task-new ${workspaces.length ? "" : "disabled"}>＋ Tugas</button></div>
+      <section class="studio-section"><div class="section-head"><h2>Proyek lintas workspace</h2><input class="searchbox studio-search" data-studio-search value="${esc(studioQuery)}" placeholder="Cari proyek atau tugas..."></div>${projectRows}</section>
+      <section class="studio-section"><div class="section-head"><h2>Tugas lintas workspace</h2><button class="text-btn" data-studio-task-new ${workspaces.length ? "" : "disabled"}>＋ Tambah</button></div>
+        ${drawStudioTaskFilters(current, workspaces, projects)}${taskRows}
+      </section>
+      <section class="card studio-activity"><div class="section-head"><h2>Aktivitas terbaru</h2></div>${recent}</section>`}
+    <p class="studio-storage-note">Data disimpan offline di IndexedDB pada perangkat ini dan tercakup dalam backup AKIRA LIFE.</p>`;
+  bindStudioView();
+}
+
+function drawStudioProjectFilters() {
+  const selected = (value, target) => value === target ? "selected" : "";
+  return `<div class="studio-project-filters"><select data-studio-project-status aria-label="Filter status proyek">
+    <option value="">Semua status</option>${[["idea","Ide"],["planning","Perencanaan"],["active","Berjalan"],["paused","Tertunda"],["completed","Selesai"],["cancelled","Dibatalkan"]].map(([value,label]) => `<option value="${value}" ${selected(studioProjectFilters.status, value)}>${label}</option>`).join("")}</select>
+    <select data-studio-project-sort aria-label="Urutkan proyek"><option value="updatedAt" ${selected(studioProjectFilters.sortBy, "updatedAt")}>Terakhir diperbarui</option><option value="deadline" ${selected(studioProjectFilters.sortBy, "deadline")}>Deadline</option><option value="name" ${selected(studioProjectFilters.sortBy, "name")}>Nama</option></select>
+  </div>`;
+}
+
+function drawStudioTaskFilters(current, workspaces, projects) {
+  const selected = (value, target) => value === target ? "selected" : "";
+  return `<div class="studio-filter-row">
+    ${current ? "" : `<select data-studio-task-brand aria-label="Filter workspace"><option value="">Semua workspace</option>${workspaces.map(brand => `<option value="${esc(brand.id)}" ${selected(studioTaskFilters.brandId, brand.id)}>${esc(brand.name)}</option>`).join("")}</select>`}
+    <select data-studio-task-project aria-label="Filter proyek"><option value="">Semua proyek</option>${projects.map(project => `<option value="${esc(project.id)}" ${selected(studioTaskFilters.projectId, project.id)}>${esc(project.title)}</option>`).join("")}</select>
+    <select data-studio-task-status aria-label="Filter status tugas"><option value="">Semua status</option>${[["open","Aktif"],["completed","Selesai"],["overdue","Terlambat"],["upcoming","Akan datang"]].map(([value,label]) => `<option value="${value}" ${selected(studioTaskFilters.status, value)}>${label}</option>`).join("")}</select>
+    <select data-studio-task-priority aria-label="Filter prioritas"><option value="">Semua prioritas</option>${[["high","Tinggi"],["medium","Sedang"],["low","Rendah"]].map(([value,label]) => `<option value="${value}" ${selected(studioTaskFilters.priority, value)}>${label}</option>`).join("")}</select>
+    <label class="studio-deadline-filter">Deadline sampai <input type="date" data-studio-task-deadline value="${esc(studioTaskFilters.dueBefore)}"></label>
+    <select data-studio-task-sort aria-label="Urutkan tugas"><option value="deadline" ${selected(studioTaskFilters.sortBy, "deadline")}>Deadline terdekat</option><option value="priority" ${selected(studioTaskFilters.sortBy, "priority")}>Prioritas</option><option value="title" ${selected(studioTaskFilters.sortBy, "title")}>Nama</option></select>
+  </div>`;
+}
+
+async function drawStudioAssets(brandId) {
+  const assets = await studioService.listAssets(brandId);
+  if (!assets.length) return '<div class="empty-state"><strong>Belum ada aset</strong><p>Unggah gambar atau dokumen referensi untuk brand ini.</p></div>';
+  return `<div class="studio-assets">${await Promise.all(assets.map(async asset => {
+    const { media } = await studioService.assetFile(asset.id);
+    const url = URL.createObjectURL(media.blob);
+    studioUrls.push(url);
+    const image = media.mimeType.startsWith("image/");
+    return `<article class="card studio-asset-card">${image ? `<button class="studio-asset-preview" data-studio-asset-view="${esc(asset.id)}"><img src="${esc(url)}" alt="${esc(asset.name)}"></button>` : `<span class="studio-asset-file">${esc(asset.name.split(".").pop().slice(0, 5).toUpperCase())}</span>`}
+      <div><strong>${esc(asset.name)}</strong><small>${esc(asset.category || media.mimeType)} · ${new Intl.NumberFormat("id-ID").format(media.size)} B</small></div>
+      <div class="record-actions"><a class="mini" href="${esc(url)}" download="${esc(asset.name)}">Unduh</a>${image || media.mimeType === "application/pdf" || media.mimeType.startsWith("text/") ? `<button class="mini" data-studio-asset-view="${esc(asset.id)}">Lihat</button>` : ""}<button class="mini danger" data-studio-asset-delete="${esc(asset.id)}">Hapus</button></div>
+    </article>`;
+  })).then(rows => rows.join(""))}</div>`;
+}
+
+async function openStudio(options = {}) {
+  if (!isReady) return;
+  if (!confirmNoteDiscard()) return;
+  const view = document.getElementById("view");
+  try {
+    if (!studioService) throw new Error("Core System AKIRA Studio tidak tersedia.");
+    clearContactListUrls();
+    clearFamilyTreePhotoUrls();
+    clearStudioUrls();
+    activeModule = "AKIRA Studio";
+    document.getElementById("main").classList.add("hidden");
+    view.classList.remove("hidden");
+    view.innerHTML = '<section class="card studio-loading" role="status">Memuat workspace dan data Studio lokal…</section>';
+    studioBrandId = options.brandId || "";
+    studioTab = options.tab || "overview";
+    studioQuery = "";
+    studioProjectFilters = { status: "", sortBy: "updatedAt" };
+    studioTaskFilters = { brandId: "", status: "", priority: "", projectId: "", dueBefore: "", sortBy: "deadline" };
+    if (options.recordId) {
+      const item = await studioService.getItem(options.recordId);
+      if (item) {
+        studioBrandId = item.brandId;
+        studioTab = item.kind === "project" ? "projects" : item.kind === "task" ? "tasks" : "notes";
+      }
+    }
+    document.querySelectorAll(".nav-item").forEach(button => button.classList.remove("active"));
+    await drawStudio();
+    if (options.recordId) {
+      const item = await studioService.getItem(options.recordId);
+      if (item) showStudioRecordDetail(item);
+    }
+    if (options.newWorkspace) await openStudioWorkspaceForm();
+    if (options.newProject) await openStudioProjectForm();
+    if (options.newTask) await openStudioTaskForm();
+    if (options.newNote) await openStudioNoteForm();
+    if (options.quickAdd) openStudioQuickAdd();
+  } catch (error) {
+    reportError(error);
+    if (activeModule === "AKIRA Studio" && view) {
+      view.innerHTML = `<section class="card error-state"><h2>AKIRA Studio tidak dapat dimuat</h2><p>${esc(error?.message || "Terjadi kesalahan saat membaca penyimpanan lokal.")}</p><button class="secondary" data-studio-retry>Coba lagi</button></section>`;
+      view.querySelector("[data-studio-retry]").onclick = () => void openStudio({ brandId: studioBrandId, tab: studioTab });
+    }
+  }
+}
+
+function openStudioQuickAdd() {
+  document.getElementById("modalTitle").textContent = "Tambah ke AKIRA Studio";
+  document.getElementById("modalBody").innerHTML = `<div class="profile-grid">
+    <button class="profile-option" data-studio-quick-kind="workspace"><strong>Workspace brand</strong><small>Buat ruang brand terpisah</small></button>
+    <button class="profile-option" data-studio-quick-kind="project"><strong>Proyek</strong><small>Tambah proyek pada workspace</small></button>
+    <button class="profile-option" data-studio-quick-kind="task"><strong>Tugas</strong><small>Tambah tugas atau deadline</small></button>
+    <button class="profile-option" data-studio-quick-kind="note"><strong>Catatan brand</strong><small>Simpan ide atau referensi</small></button></div>`;
+  openModal();
+  document.getElementById("modalBody").onclick = event => {
+    const button = event.target.closest("[data-studio-quick-kind]");
+    if (!button) return;
+    const kind = button.dataset.studioQuickKind;
+    closeModal();
+    if (kind === "workspace") void openStudioWorkspaceForm();
+    else if (kind === "project") void openStudioProjectForm();
+    else if (kind === "task") void openStudioTaskForm();
+    else if (kind === "note") void openStudioNoteForm();
+  };
+}
+
+function showStudioRecordDetail(item) {
+  document.getElementById("modalTitle").textContent = item.title;
+  const rows = item.kind === "project"
+    ? [["Brand", item.brandName], ["Kategori", item.category], ["Status", studioStatusLabel(item.status)],
+      ["Prioritas", studioPriorityLabel(item.priority)], ["Tanggal mulai", studioDisplayDate(item.startDate)],
+      ["Deadline", studioDisplayDate(item.deadline)], ["Deskripsi", item.description], ["Catatan", item.notes]]
+    : item.kind === "task"
+      ? [["Brand", item.brandName], ["Proyek", item.projectName || "Tanpa proyek"], ["Status", item.completed ? "Selesai" : "Aktif"],
+        ["Prioritas", studioPriorityLabel(item.priority)], ["Deadline", `${studioDisplayDate(item.dueDate)}${item.dueTime ? ` ${item.dueTime}` : ""}`],
+        ["Deskripsi", item.description], ["Pengingat", item.reminderMinutes ? `${item.reminderMinutes} menit sebelum deadline` : "Tidak aktif"]]
+      : [["Brand", item.brandName], ["Diperbarui", new Date(item.updatedAt).toLocaleString("id-ID")], ["Isi", item.content]];
+  document.getElementById("modalBody").innerHTML = `${rows.filter(([, value]) => value).map(([label, value]) => `<div class="studio-detail-row"><small>${esc(label)}</small><p>${esc(value)}</p></div>`).join("")}
+    <button class="primary" data-studio-detail-edit="${esc(item.id)}" data-studio-detail-kind="${esc(item.kind)}">Edit</button>`;
+  openModal();
+  document.getElementById("modalBody").onclick = event => {
+    const button = event.target.closest("[data-studio-detail-edit]");
+    if (!button) return;
+    closeModal();
+    void editStudioItem(button.dataset.studioDetailKind, button.dataset.studioDetailEdit);
+  };
+}
+
+async function openStudioWorkspaceForm(brandId = "") {
+  const existing = brandId ? await studioService.workspace(brandId) : null;
+  const categories = [...new Set([...(existing?.businessCategory ? [existing.businessCategory] : []), ...studioService.businessCategories])];
+  document.getElementById("modalTitle").textContent = existing ? "Edit workspace brand" : "Workspace brand baru";
+  document.getElementById("modalBody").innerHTML = `<form id="studioWorkspaceForm">
+    <div class="field"><label for="studioBrandName">Nama brand</label><input id="studioBrandName" name="name" maxlength="100" required value="${esc(existing?.name || "")}" autocomplete="organization"></div>
+    <div class="field"><label for="studioBrandCategory">Kategori bisnis</label><select id="studioBrandCategory" name="businessCategory" required>${existing ? "" : '<option value="" disabled selected>Pilih kategori bisnis</option>'}${categories.map(category => `<option value="${esc(category)}" ${category === existing?.businessCategory ? "selected" : ""}>${esc(category)}</option>`).join("")}</select></div>
+    <div class="field"><label for="studioBrandDescription">Deskripsi</label><textarea id="studioBrandDescription" name="description" maxlength="2000">${esc(existing?.description || "")}</textarea></div>
+    ${existing ? `<div class="field"><label for="studioBrandLogo">Logo / foto (gambar, maks. 10 MiB)</label><input id="studioBrandLogo" name="logo" type="file" accept="image/*">${existing.logoMediaId ? '<label class="studio-inline-check"><input type="checkbox" name="removeLogo"> Hapus logo saat ini</label>' : ""}</div>` : ""}
+    <button class="primary" type="submit">Simpan workspace</button>
+  </form>`;
+  openModal();
+  document.getElementById("studioWorkspaceForm").onsubmit = async event => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    try {
+      const id = await studioService.saveWorkspace({ id: existing?.id, name: data.get("name"), businessCategory: data.get("businessCategory"), description: data.get("description") });
+      const logo = data.get("logo");
+      if (logo instanceof File && logo.size) await studioService.setWorkspaceLogo(id, logo);
+      else if (data.get("removeLogo") === "on") await studioService.removeWorkspaceLogo(id);
+      studioBrandId = id;
+      closeModal();
+      await drawStudio();
+      await renderStudioDashboard();
+    } catch (error) { reportError(error); }
+  };
+}
+
+async function openStudioProjectForm(projectId = "", initialBrandId = studioBrandId) {
+  const [existing, allWorkspaces] = await Promise.all([projectId ? studioService.getProject(projectId) : null, studioService.listWorkspaces()]);
+  if (existing && allWorkspaces.find(brand => brand.id === existing.brandId)?.status === "archived") return void toast("Aktifkan workspace untuk mengedit proyek.");
+  const workspaces = existing ? allWorkspaces : allWorkspaces.filter(brand => brand.status !== "archived");
+  if (!workspaces.length) return void toast("Buat workspace brand terlebih dahulu.");
+  if (projectId && !existing) return void toast("Proyek tidak ditemukan.");
+  const brandId = existing?.brandId || initialBrandId || workspaces[0].id;
+  document.getElementById("modalTitle").textContent = existing ? "Edit proyek" : "Tambah proyek";
+  document.getElementById("modalBody").innerHTML = `<form id="studioProjectForm">
+    <div class="field"><label for="studioProjectBrand">Workspace</label><select id="studioProjectBrand" name="brandId">${workspaces.map(brand => `<option value="${esc(brand.id)}" ${brand.id === brandId ? "selected" : ""}>${esc(brand.name)}</option>`).join("")}</select></div>
+    <div class="field"><label for="studioProjectTitle">Nama proyek</label><input id="studioProjectTitle" name="title" maxlength="160" required value="${esc(existing?.title || "")}"></div>
+    <div class="field"><label for="studioProjectDescription">Deskripsi</label><textarea id="studioProjectDescription" name="description" maxlength="4000">${esc(existing?.description || "")}</textarea></div>
+    <div class="field"><label for="studioProjectCategory">Kategori</label><input id="studioProjectCategory" name="category" maxlength="100" value="${esc(existing?.category || "")}"></div>
+    <div class="studio-form-grid"><div class="field"><label for="studioProjectStatus">Status</label><select id="studioProjectStatus" name="status">${[["idea","Ide"],["planning","Perencanaan"],["active","Berjalan"],["paused","Tertunda"],["completed","Selesai"],["cancelled","Dibatalkan"]].map(([value,label]) => `<option value="${value}" ${value === (existing?.status || "idea") ? "selected" : ""}>${label}</option>`).join("")}</select></div>
+    <div class="field"><label for="studioProjectPriority">Prioritas</label><select id="studioProjectPriority" name="priority">${[["low","Rendah"],["medium","Sedang"],["high","Tinggi"]].map(([value,label]) => `<option value="${value}" ${value === (existing?.priority || "medium") ? "selected" : ""}>${label}</option>`).join("")}</select></div></div>
+    <div class="studio-form-grid"><div class="field"><label for="studioProjectStart">Tanggal mulai</label><input id="studioProjectStart" name="startDate" type="date" value="${esc(existing?.startDate || "")}"></div>
+    <div class="field"><label for="studioProjectDeadline">Deadline</label><input id="studioProjectDeadline" name="deadline" type="date" value="${esc(existing?.deadline || "")}"></div></div>
+    <div class="field"><label for="studioProjectNotes">Catatan</label><textarea id="studioProjectNotes" name="notes" maxlength="10000">${esc(existing?.notes || "")}</textarea></div>
+    <button class="primary" type="submit">Simpan proyek</button></form>`;
+  openModal();
+  document.getElementById("studioProjectForm").onsubmit = async event => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    try {
+      const id = await studioService.saveProject({ id: existing?.id, ...Object.fromEntries(data) });
+      closeModal();
+      await drawStudio();
+      const saved = await studioService.getProject(id);
+      showStudioRecordDetail(saved);
+    } catch (error) { reportError(error); }
+  };
+}
+
+async function openStudioTaskForm(taskId = "", initialBrandId = studioBrandId) {
+  const [existing, allWorkspaces, projects] = await Promise.all([
+    taskId ? studioService.getTask(taskId) : null, studioService.listWorkspaces(), studioService.listProjects()
+  ]);
+  if (existing && allWorkspaces.find(brand => brand.id === existing.brandId)?.status === "archived") return void toast("Aktifkan workspace untuk mengedit tugas.");
+  const workspaces = existing ? allWorkspaces : allWorkspaces.filter(brand => brand.status !== "archived");
+  if (!workspaces.length) return void toast("Buat workspace brand terlebih dahulu.");
+  if (taskId && !existing) return void toast("Tugas tidak ditemukan.");
+  const brandId = existing?.brandId || initialBrandId || workspaces[0].id;
+  const brandProjects = projects.filter(project => project.brandId === brandId);
+  document.getElementById("modalTitle").textContent = existing ? "Edit tugas" : "Tambah tugas";
+  document.getElementById("modalBody").innerHTML = `<form id="studioTaskForm">
+    <div class="field"><label for="studioTaskBrand">Workspace</label><select id="studioTaskBrand" name="brandId">${workspaces.map(brand => `<option value="${esc(brand.id)}" ${brand.id === brandId ? "selected" : ""}>${esc(brand.name)}</option>`).join("")}</select></div>
+    <div class="field"><label for="studioTaskProject">Proyek (opsional)</label><select id="studioTaskProject" name="projectId"><option value="">Tanpa proyek</option>${brandProjects.map(project => `<option value="${esc(project.id)}" ${project.id === existing?.projectId ? "selected" : ""}>${esc(project.title)}</option>`).join("")}</select></div>
+    <div class="field"><label for="studioTaskTitle">Nama tugas</label><input id="studioTaskTitle" name="title" maxlength="160" required value="${esc(existing?.title || "")}"></div>
+    <div class="field"><label for="studioTaskDescription">Deskripsi</label><textarea id="studioTaskDescription" name="description" maxlength="4000">${esc(existing?.description || "")}</textarea></div>
+    <div class="studio-form-grid"><div class="field"><label for="studioTaskPriority">Prioritas</label><select id="studioTaskPriority" name="priority">${[["high","Tinggi"],["medium","Sedang"],["low","Rendah"]].map(([value,label]) => `<option value="${value}" ${value === (existing?.priority || "medium") ? "selected" : ""}>${label}</option>`).join("")}</select></div>
+    <div class="field"><label for="studioTaskReminder">Pengingat via Jadwal</label><select id="studioTaskReminder" name="reminderMinutes">${[[0,"Tidak ada"],[5,"5 menit"],[10,"10 menit"],[15,"15 menit"],[30,"30 menit"],[60,"1 jam"],[1440,"1 hari"]].map(([value,label]) => `<option value="${value}" ${Number(value) === (existing?.reminderMinutes || 0) ? "selected" : ""}>${label}</option>`).join("")}</select></div></div>
+    <div class="studio-form-grid"><div class="field"><label for="studioTaskDue">Deadline</label><input id="studioTaskDue" name="dueDate" type="date" value="${esc(existing?.dueDate || "")}"></div>
+    <div class="field"><label for="studioTaskTime">Waktu pengingat (wajib bila pengingat aktif)</label><input id="studioTaskTime" name="dueTime" type="time" value="${esc(existing?.dueTime || "")}"></div></div>
+    <p class="muted">Pengingat membuat agenda satu kali di Jadwal. Notifikasi mengikuti batasan browser dan izin pengguna.</p>
+    <button class="primary" type="submit">Simpan tugas</button></form>`;
+  openModal();
+  const form = document.getElementById("studioTaskForm");
+  form.elements.brandId.onchange = () => {
+    const selectedBrand = form.elements.brandId.value;
+    form.elements.projectId.innerHTML = `<option value="">Tanpa proyek</option>${projects.filter(project => project.brandId === selectedBrand).map(project => `<option value="${esc(project.id)}">${esc(project.title)}</option>`).join("")}`;
+  };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    try {
+      const id = await studioService.saveTask({ id: existing?.id, ...Object.fromEntries(data) });
+      closeModal();
+      await drawStudio();
+      showStudioRecordDetail(await studioService.getTask(id));
+    } catch (error) { reportError(error); }
+  };
+}
+
+async function openStudioNoteForm(noteId = "", initialBrandId = studioBrandId) {
+  const [existing, allWorkspaces] = await Promise.all([noteId ? studioService.listNotes().then(rows => rows.find(row => row.id === noteId)) : null, studioService.listWorkspaces()]);
+  if (existing && allWorkspaces.find(brand => brand.id === existing.brandId)?.status === "archived") return void toast("Aktifkan workspace untuk mengedit catatan.");
+  const workspaces = existing ? allWorkspaces : allWorkspaces.filter(brand => brand.status !== "archived");
+  if (!workspaces.length) return void toast("Buat workspace brand terlebih dahulu.");
+  if (noteId && !existing) return void toast("Catatan brand tidak ditemukan.");
+  const brandId = existing?.brandId || initialBrandId || workspaces[0].id;
+  document.getElementById("modalTitle").textContent = existing ? "Edit catatan brand" : "Catatan brand baru";
+  document.getElementById("modalBody").innerHTML = `<form id="studioNoteForm">
+    <div class="field"><label for="studioNoteBrand">Workspace</label><select id="studioNoteBrand" name="brandId">${workspaces.map(brand => `<option value="${esc(brand.id)}" ${brand.id === brandId ? "selected" : ""}>${esc(brand.name)}</option>`).join("")}</select></div>
+    <div class="field"><label for="studioNoteTitle">Judul</label><input id="studioNoteTitle" name="title" maxlength="160" required value="${esc(existing?.title || "")}"></div>
+    <div class="field"><label for="studioNoteContent">Isi / referensi / ide</label><textarea id="studioNoteContent" name="content" maxlength="20000" class="studio-note-editor">${esc(existing?.content || "")}</textarea></div>
+    <button class="primary" type="submit">Simpan catatan</button></form>`;
+  openModal();
+  document.getElementById("studioNoteForm").onsubmit = async event => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    try {
+      const id = await studioService.saveNote({ id: existing?.id, ...Object.fromEntries(data) });
+      closeModal();
+      await drawStudio();
+      const row = (await studioService.listNotes()).find(item => item.id === id);
+      if (row) showStudioRecordDetail({ ...row, kind: "brandNote" });
+    } catch (error) { reportError(error); }
+  };
+}
+
+async function openStudioAssetForm() {
+  if (!studioBrandId) return void toast("Pilih workspace brand terlebih dahulu.");
+  document.getElementById("modalTitle").textContent = "Unggah aset brand";
+  document.getElementById("modalBody").innerHTML = `<form id="studioAssetForm">
+    <div class="field"><label for="studioAssetFile">Gambar atau dokumen (maks. 25 MiB)</label><input id="studioAssetFile" name="file" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,image/*" required></div>
+    <div class="field"><label for="studioAssetName">Nama tampilan</label><input id="studioAssetName" name="name" maxlength="180"></div>
+    <div class="field"><label for="studioAssetCategory">Kategori</label><input id="studioAssetCategory" name="category" maxlength="80" placeholder="Referensi, logo, panduan..."></div>
+    <div class="field"><label for="studioAssetNotes">Catatan</label><textarea id="studioAssetNotes" name="notes" maxlength="2000"></textarea></div>
+    <button class="primary" type="submit">Simpan lampiran lokal</button></form>`;
+  openModal();
+  document.getElementById("studioAssetForm").onsubmit = async event => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    try {
+      const file = data.get("file");
+      await studioService.addAsset(studioBrandId, file, { name: data.get("name") || file.name, category: data.get("category"), notes: data.get("notes") });
+      closeModal();
+      studioTab = "assets";
+      await drawStudio();
+    } catch (error) { reportError(error); }
+  };
+}
+
+async function editStudioItem(kind, id) {
+  if (kind === "project") return openStudioProjectForm(id);
+  if (kind === "task") return openStudioTaskForm(id);
+  if (kind === "brandNote") return openStudioNoteForm(id);
+}
+
+function bindStudioView() {
+  const view = document.getElementById("view");
+  view.onclick = event => {
+    void (async () => {
+    if (!(event.target instanceof Element)) return;
+    const target = event.target.closest("button, a");
+    if (!target) return;
+    if (target.closest("[data-studio-detail-edit]")) return;
+    if (target.hasAttribute("data-studio-home")) { studioBrandId = ""; studioTab = "overview"; studioQuery = ""; return drawStudio(); }
+    if (target.dataset.studioBrand) { studioBrandId = target.dataset.studioBrand; studioTab = "overview"; return drawStudio(); }
+    if (target.dataset.studioTab) { studioTab = target.dataset.studioTab; return drawStudio(); }
+    if (target.hasAttribute("data-studio-workspace-new")) return openStudioWorkspaceForm();
+    if (target.dataset.studioWorkspaceEdit) return openStudioWorkspaceForm(target.dataset.studioWorkspaceEdit);
+    if (target.dataset.studioWorkspaceArchive || target.dataset.studioWorkspaceActivate) {
+      const id = target.dataset.studioWorkspaceArchive || target.dataset.studioWorkspaceActivate;
+      const archiving = Boolean(target.dataset.studioWorkspaceArchive);
+      if (archiving && !confirm("Arsipkan workspace ini? Proyek, tugas, catatan, dan aset akan tetap tersimpan.")) return;
+      try { await studioService.setWorkspaceStatus(id, archiving ? "archived" : "active"); await drawStudio(); await renderStudioDashboard(); }
+      catch (error) { reportError(error); }
+      return;
+    }
+    if (target.hasAttribute("data-studio-project-new")) return openStudioProjectForm();
+    if (target.dataset.studioProjectEdit) return openStudioProjectForm(target.dataset.studioProjectEdit);
+    if (target.dataset.studioProjectDetail) {
+      const project = await studioService.getProject(target.dataset.studioProjectDetail);
+      if (project) showStudioRecordDetail(project);
+      return;
+    }
+    if (target.dataset.studioProjectDelete) {
+      if (!confirm("Hapus proyek? Proyek yang masih memiliki tugas tidak dapat dihapus.")) return;
+      try { await studioService.deleteProject(target.dataset.studioProjectDelete); await drawStudio(); }
+      catch (error) { reportError(error); }
+      return;
+    }
+    if (target.hasAttribute("data-studio-task-new")) return openStudioTaskForm();
+    if (target.dataset.studioTaskEdit) return openStudioTaskForm(target.dataset.studioTaskEdit);
+    if (target.dataset.studioTaskDelete) {
+      if (!confirm("Hapus tugas ini? Pengingat terkait di Jadwal juga akan dihapus.")) return;
+      try { await studioService.deleteTask(target.dataset.studioTaskDelete); await drawStudio(); await renderStudioDashboard(); }
+      catch (error) { reportError(error); }
+      return;
+    }
+    if (target.hasAttribute("data-studio-note-new")) return openStudioNoteForm();
+    if (target.dataset.studioNoteEdit) return openStudioNoteForm(target.dataset.studioNoteEdit);
+    if (target.dataset.studioNoteDelete) {
+      if (!confirm("Hapus catatan brand ini?")) return;
+      try { await studioService.deleteNote(target.dataset.studioNoteDelete); await drawStudio(); }
+      catch (error) { reportError(error); }
+      return;
+    }
+    if (target.hasAttribute("data-studio-asset-new")) return openStudioAssetForm();
+    if (target.dataset.studioAssetDelete) {
+      if (!confirm("Hapus lampiran dan Blob lokalnya?")) return;
+      try { await studioService.deleteAsset(target.dataset.studioAssetDelete); await drawStudio(); }
+      catch (error) { reportError(error); }
+      return;
+    }
+    if (target.dataset.studioAssetView) {
+      try {
+        const { asset, media } = await studioService.assetFile(target.dataset.studioAssetView);
+        const url = URL.createObjectURL(media.blob);
+        studioUrls.push(url);
+        activeStudioModalUrl = url;
+        document.getElementById("modalTitle").textContent = asset.name;
+        document.getElementById("modalBody").innerHTML = media.mimeType.startsWith("image/")
+          ? `<img class="studio-asset-modal-image" src="${esc(url)}" alt="${esc(asset.name)}">`
+          : media.mimeType === "application/pdf"
+            ? `<iframe class="studio-asset-modal-pdf" src="${esc(url)}" title="${esc(asset.name)}" sandbox=""></iframe>`
+            : `<pre class="studio-asset-modal-text">${esc(await media.blob.text())}</pre>`;
+        openModal();
+      } catch (error) { reportError(error); }
+      return;
+    }
+    })().catch(reportError);
+  };
+  view.onchange = event => {
+    void (async () => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (target.matches("[data-studio-task-toggle]")) {
+      try { await studioService.setTaskCompleted(target.dataset.studioTaskToggle, target.checked); await drawStudio(); await renderStudioDashboard(); }
+      catch (error) { reportError(error); }
+    } else if (target.matches("[data-studio-task-brand]")) {
+      studioTaskFilters.brandId = target.value;
+      studioTaskFilters.projectId = "";
+      await drawStudio();
+    } else if (target.matches("[data-studio-task-deadline]")) {
+      studioTaskFilters.dueBefore = target.value;
+      await drawStudio();
+    } else if (target.matches("[data-studio-task-sort]")) {
+      studioTaskFilters.sortBy = target.value;
+      await drawStudio();
+    } else if (target.matches("[data-studio-task-status]")) {
+      studioTaskFilters.status = target.value;
+      await drawStudio();
+      const select = view.querySelector("[data-studio-task-status]");
+      if (select) select.value = studioTaskFilters.status;
+    } else if (target.matches("[data-studio-task-priority]")) {
+      studioTaskFilters.priority = target.value;
+      await drawStudio();
+      const select = view.querySelector("[data-studio-task-priority]");
+      if (select) select.value = studioTaskFilters.priority;
+    } else if (target.matches("[data-studio-task-project]")) {
+      studioTaskFilters.projectId = target.value;
+      await drawStudio();
+    } else if (target.matches("[data-studio-project-status]")) {
+      studioProjectFilters.status = target.value;
+      await drawStudio();
+    } else if (target.matches("[data-studio-project-sort]")) {
+      studioProjectFilters.sortBy = target.value;
+      await drawStudio();
+    }
+    })().catch(reportError);
+  };
+  view.oninput = event => {
+    void (async () => {
+    const target = event.target;
+    if (!(target instanceof Element) || !target.matches("[data-studio-search]")) return;
+    studioQuery = target.value;
+    await drawStudio();
+    const search = view.querySelector("[data-studio-search]");
+    if (search) { search.focus(); search.setSelectionRange(studioQuery.length, studioQuery.length); }
+    })().catch(reportError);
+  };
+}
+
 function noteCategoryOptions(selected = "") {
   return `<option value="">Tanpa kategori</option>${noteCategories.map(category =>
     `<option value="${esc(category.id)}" ${category.id === selected ? "selected" : ""}>${esc(category.name)}</option>`
@@ -3897,8 +4479,13 @@ async function openModule(name) {
       await openSchedule();
       return;
     }
+    if (name === "AKIRA Studio") {
+      await openStudio();
+      return;
+    }
     clearContactListUrls();
     clearFamilyTreePhotoUrls();
+    clearStudioUrls();
     activeModule = name;
     document.getElementById("main").classList.add("hidden");
     const view = document.getElementById("view");
@@ -4005,6 +4592,11 @@ function closeModal() {
   activeContactUrl = null;
   if (activeFamilyPhotoUrl) URL.revokeObjectURL(activeFamilyPhotoUrl);
   activeFamilyPhotoUrl = null;
+  if (activeStudioModalUrl) {
+    URL.revokeObjectURL(activeStudioModalUrl);
+    studioUrls = studioUrls.filter(url => url !== activeStudioModalUrl);
+    activeStudioModalUrl = null;
+  }
   document.getElementById("modal").classList.add("hidden");
   const body = document.getElementById("modalBody");
   body.replaceChildren();
@@ -4057,6 +4649,8 @@ document.getElementById("quickAdd").onclick = () => {
         void openNotes({ newNote: true });
       } else if (button.dataset.module === "Jadwal") {
         void openSchedule({ newSchedule: true });
+      } else if (button.dataset.module === "AKIRA Studio") {
+        void openStudio({ quickAdd: true });
       }
       else void editRecord(button.dataset.module);
     };
@@ -4238,6 +4832,7 @@ document.querySelector('[data-tab="search"]').onclick = () => {
   if (!confirmNoteDiscard()) return;
   clearContactListUrls();
   clearFamilyTreePhotoUrls();
+  clearStudioUrls();
   document.getElementById("main").classList.add("hidden");
   const view = document.getElementById("view");
   view.classList.remove("hidden");
@@ -4261,6 +4856,10 @@ document.querySelector('[data-tab="search"]').onclick = () => {
     if (note) void openNotes({ noteId: note.dataset.globalNote });
     const schedule = event.target.closest("[data-global-schedule]");
     if (schedule) void openSchedule({ scheduleId: schedule.dataset.globalSchedule });
+    const studio = event.target.closest("[data-global-studio]");
+    if (studio) void openStudio({ recordId: studio.dataset.globalStudio });
+    const studioBrand = event.target.closest("[data-global-studio-brand]");
+    if (studioBrand) void openStudio({ brandId: studioBrand.dataset.globalStudioBrand });
   };
   document.getElementById("globalSearch").oninput = async event => {
     const query = event.target.value;
@@ -4287,6 +4886,10 @@ document.querySelector('[data-tab="search"]').onclick = () => {
           ? `<button class="card global-search-document" data-global-note="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Catatan</small><p class="muted">${esc(item.body || "Buka catatan")}</p></button>`
         : item.store === "schedules"
           ? `<button class="card global-search-document" data-global-schedule="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Jadwal</small><p class="muted">${esc(item.body || "Buka jadwal")}</p></button>`
+        : item.store === "records" && item.module === "AKIRA Studio"
+          ? `<button class="card global-search-document" data-global-studio="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · AKIRA Studio</small><p class="muted">${esc(item.body || "Buka item Studio")}</p></button>`
+        : item.store === "brands"
+          ? `<button class="card global-search-document" data-global-studio-brand="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Brand / AKIRA Studio</small><p class="muted">${esc(item.body || "Buka workspace brand")}</p></button>`
         : item.store === "payments"
           ? ""
         : `<article class="card"><strong>${esc(item.title)}</strong><small class="muted"> · ${esc(item.module || item.store)}</small><p class="muted">${esc(item.body || "")}</p></article>`
@@ -4302,7 +4905,10 @@ document.querySelectorAll(".nav-item").forEach(button => {
 
 document.getElementById("today").textContent = dateLabel();
 document.getElementById("summaryDate").textContent = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short" }).format(new Date());
-window.addEventListener("pagehide", () => lockPersonalVault(false));
+window.addEventListener("pagehide", () => {
+  lockPersonalVault(false);
+  clearStudioUrls();
+});
 start();
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(error => console.error("Service worker registration failed", error)));
