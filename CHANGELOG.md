@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — Modul 8: Notes
+
+- Implementasikan catatan dengan judul, isi multiline, tanggal dibuat/diperbarui, detail, edit, hapus, pin, favorit, pencarian, filter, dan pengurutan.
+- Tambahkan kategori dan folder kustom (termasuk folder bertingkat); penghapusan relasi yang masih digunakan ditolak agar catatan tidak yatim.
+- Simpan Notes di Core IndexedDB yang sudah ada, termasuk backup/restore `.akirabackup`; tidak menambah database atau sistem backup.
+- Tambahkan editor mobile-first dengan indikator simpan, pelestarian whitespace, validasi/error state, konfirmasi saat meninggalkan draft kotor, dan peringatan sebelum menutup halaman.
+- Integrasikan Notes ke ringkasan dashboard, quick-add, pencarian global, serta precache service worker.
+- Lindungi kategori Notes dari penghapusan selagi dipakai melalui pemeriksaan relasi atomik Core tanpa mengubah skema.
+- Tambahkan pengujian Notes untuk CRUD, kategori/folder, pencarian/filter/sort, pin/favorit, draft, persistence, pencarian global, serta backup/restore.
+
 ## Unreleased — Modul 7: Calculator
 
 - Tambahkan kalkulator ekspresi dengan parser recursive-descent aman, presedensi aritmetika, kurung, persentase postfix, tanda unary, desimal, dan penolakan input tidak valid/pembagian nol tanpa `eval()`/`Function()`.

@@ -13,6 +13,7 @@ const familyTreeService = globalThis.AkiraFamilyTree && storage ? globalThis.Aki
 const debtsService = globalThis.AkiraDebts && storage ? globalThis.AkiraDebts.create(storage) : null;
 const receivablesService = globalThis.AkiraReceivables && storage ? globalThis.AkiraReceivables.create(storage) : null;
 const calculatorService = globalThis.AkiraCalculator && storage ? globalThis.AkiraCalculator.create(storage) : null;
+const notesService = globalThis.AkiraNotes && storage ? globalThis.AkiraNotes.create(storage) : null;
 const LEDGER_CONFIGS = {
   debt: { service: debtsService, title: "Utang", personField: "lenderName", dateField: "loanDate", partyLabel: "Pemberi pinjaman", amountLabel: "Jumlah utang awal", startDateLabel: "Tanggal pinjaman", startDateHelp: "Tanggal pinjaman", dashboardId: "debtDashboard", idOption: "debtId" },
   receivable: { service: receivablesService, title: "Piutang", personField: "borrowerName", dateField: "lentDate", partyLabel: "Peminjam", amountLabel: "Nominal awal", startDateLabel: "Tanggal uang dipinjamkan", dashboardId: "receivableDashboard" }
@@ -59,6 +60,13 @@ let calculatorTab = "calculator";
 let calculatorExpression = "";
 let calculatorResult = null;
 let calculatorHistoryLimit = 50;
+let noteRows = [];
+let noteCategories = [];
+let noteFolders = [];
+let noteSortBy = "updatedAt";
+let noteSortDirection = "desc";
+let noteEditorState = null;
+let noteDashboardRevision = 0;
 let booting = false;
 let isReady = false;
 
@@ -127,6 +135,7 @@ function renderHome() {
     : '<div class="empty">Belum ada aktivitas. Mulai tambahkan data.</div>';
   void renderDebtDashboard();
   void renderReceivableDashboard();
+  void renderNotesDashboard();
 }
 
 function formatRupiah(value) {
@@ -443,6 +452,7 @@ function start() {
 }
 
 function showHome() {
+  if (!confirmNoteDiscard()) return;
   clearContactListUrls();
   clearFamilyTreePhotoUrls();
   activeModule = null;
@@ -2752,8 +2762,475 @@ async function renderCalculatorHistory(panel) {
   }
 }
 
+function confirmNoteDiscard() {
+  if (activeModule !== "Catatan" || !noteEditorState || !notesService.isDraftDirty(noteEditorState)) return true;
+  if (noteEditorState.saving) {
+    toast("Tunggu penyimpanan catatan selesai sebelum berpindah.");
+    return false;
+  }
+  if (!confirm("Perubahan catatan belum disimpan. Tinggalkan dan buang perubahan?")) return false;
+  noteEditorState = null;
+  return true;
+}
+
+window.addEventListener("beforeunload", event => {
+  if (activeModule === "Catatan" && noteEditorState && notesService?.isDraftDirty(noteEditorState)) {
+    event.preventDefault();
+    event.returnValue = "";
+  }
+});
+
+async function refreshNotes() {
+  if (!notesService) throw new Error("Core System catatan tidak tersedia.");
+  [noteCategories, noteFolders, noteRows] = await Promise.all([
+    notesService.categories(),
+    notesService.folders(),
+    notesService.list({ sortBy: "updatedAt", direction: "desc" })
+  ]);
+}
+
+function noteFolderPath(folder) {
+  const byId = new Map(noteFolders.map(item => [item.id, item]));
+  const names = [folder.name];
+  let parentId = folder.parentId;
+  const visited = new Set([folder.id]);
+  while (parentId && byId.has(parentId) && !visited.has(parentId)) {
+    visited.add(parentId);
+    const parent = byId.get(parentId);
+    names.unshift(parent.name);
+    parentId = parent.parentId;
+  }
+  return names.join(" / ");
+}
+
+function noteDate(value, includeTime = false) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "Tanggal tidak tersedia";
+  return new Intl.DateTimeFormat("id-ID", includeTime
+    ? { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }
+    : { day: "numeric", month: "short", year: "numeric" }).format(date);
+}
+
+async function renderNotesDashboard() {
+  const container = document.getElementById("notesDashboard");
+  if (!container || !notesService) return;
+  const revision = ++noteDashboardRevision;
+  try {
+    const rows = await notesService.list({ sortBy: "updatedAt", direction: "desc" });
+    if (revision !== noteDashboardRevision || !document.getElementById("notesDashboard")) return;
+    container.innerHTML = `<div class="section-head"><h2>Catatan terbaru</h2><button class="text-btn" data-notes-dashboard-open>Lihat semua (${rows.length})</button></div>
+      ${rows.length
+        ? `<div class="notes-dashboard-list">${rows.slice(0, 3).map(note => `<button class="notes-dashboard-item" data-note-dashboard-id="${esc(note.id)}"><strong>${esc(note.title)}</strong><small>${esc(note.categoryName || note.folderName || "Catatan")} · ${noteDate(note.updatedAt)}</small></button>`).join("")}</div>`
+        : '<p class="muted">Belum ada catatan. Buat catatan pertama untuk menyimpan ide dan hal penting.</p>'}
+      <button class="secondary notes-dashboard-add" data-notes-dashboard-add>＋ Tulis catatan</button>`;
+    container.onclick = event => {
+      if (!(event.target instanceof Element)) return;
+      const note = event.target.closest("[data-note-dashboard-id]");
+      if (note) void openNotes({ noteId: note.dataset.noteDashboardId });
+      if (event.target.closest("[data-notes-dashboard-open]")) void openNotes();
+      if (event.target.closest("[data-notes-dashboard-add]")) void openNotes({ newNote: true });
+    };
+  } catch (error) {
+    if (revision !== noteDashboardRevision) return;
+    reportError(error);
+    container.innerHTML = `<div class="section-head"><h2>Catatan terbaru</h2></div><p class="error-state">Catatan tidak dapat dimuat. ${esc(error?.message || "")}</p><button class="secondary" data-notes-dashboard-retry>Coba lagi</button>`;
+    container.querySelector("[data-notes-dashboard-retry]").onclick = () => void renderNotesDashboard();
+  }
+}
+
+function noteCategoryOptions(selected = "") {
+  return `<option value="">Tanpa kategori</option>${noteCategories.map(category =>
+    `<option value="${esc(category.id)}" ${category.id === selected ? "selected" : ""}>${esc(category.name)}</option>`
+  ).join("")}`;
+}
+
+function noteFolderOptions(selected = "") {
+  return `<option value="">Tanpa folder</option>${noteFolders.map(folder =>
+    `<option value="${esc(folder.id)}" ${folder.id === selected ? "selected" : ""}>${esc(noteFolderPath(folder))}</option>`
+  ).join("")}`;
+}
+
+async function drawNotes() {
+  const list = document.getElementById("notesList");
+  if (!list || !notesService) return;
+  try {
+    const categoryFilter = document.getElementById("notesCategoryFilter");
+    const folderFilter = document.getElementById("notesFolderFilter");
+    const selectedCategory = categoryFilter?.value || "";
+    const selectedFolder = folderFilter?.value || "";
+    if (categoryFilter) {
+      categoryFilter.innerHTML = `<option value="">Semua kategori</option>${noteCategories.map(category => `<option value="${esc(category.id)}">${esc(category.name)}</option>`).join("")}`;
+      if (noteCategories.some(category => category.id === selectedCategory)) categoryFilter.value = selectedCategory;
+    }
+    if (folderFilter) {
+      folderFilter.innerHTML = `<option value="">Semua folder</option>${noteFolders.map(folder => `<option value="${esc(folder.id)}">${esc(noteFolderPath(folder))}</option>`).join("")}`;
+      if (noteFolders.some(folder => folder.id === selectedFolder)) folderFilter.value = selectedFolder;
+    }
+    const rows = await notesService.list({
+      query: document.getElementById("notesSearch")?.value || "",
+      categoryId: document.getElementById("notesCategoryFilter")?.value || "",
+      folderId: document.getElementById("notesFolderFilter")?.value || "",
+      favoritesOnly: document.getElementById("notesFavorites")?.getAttribute("aria-pressed") === "true",
+      pinnedOnly: document.getElementById("notesPinned")?.getAttribute("aria-pressed") === "true",
+      sortBy: document.getElementById("notesSort")?.value || noteSortBy,
+      direction: noteSortDirection
+    });
+    if (!rows.length) {
+      list.innerHTML = noteRows.length
+        ? '<div class="card empty-state"><span class="empty-state-icon">⌕</span><strong>Catatan tidak ditemukan</strong><p>Coba ubah kata pencarian atau filter.</p></div>'
+        : '<div class="card empty-state"><span class="empty-state-icon">▧</span><strong>Belum ada catatan</strong><p>Simpan ide, daftar, dan informasi penting secara lokal.</p><button class="primary" data-note-action="new">＋ Buat catatan</button></div>';
+      return;
+    }
+    list.innerHTML = `<div class="notes-grid">${rows.map(note => `<article class="card note-card">
+      <div class="note-card-head"><button class="note-title" data-note-action="detail" data-note-id="${esc(note.id)}">${esc(note.title)}</button><div class="note-badges">${note.pinned ? '<span class="note-badge">Disematkan</span>' : ""}${note.favorite ? '<span class="note-badge note-badge-favorite">Favorit</span>' : ""}</div></div>
+      <button class="note-preview" data-note-action="detail" data-note-id="${esc(note.id)}">${esc(note.body || "Catatan ini belum memiliki isi.")}</button>
+      <div class="note-meta"><span>${esc(note.categoryName || "Tanpa kategori")}</span><span>${esc(note.folderName || "Tanpa folder")}</span><span>Diperbarui ${noteDate(note.updatedAt)}</span></div>
+      <div class="note-actions">
+        <button class="mini" data-note-action="togglePinned" data-note-id="${esc(note.id)}" aria-label="${note.pinned ? "Lepas sematan" : "Sematkan"} catatan">${note.pinned ? "Lepas pin" : "Sematkan"}</button>
+        <button class="mini" data-note-action="toggleFavorite" data-note-id="${esc(note.id)}" aria-label="${note.favorite ? "Hapus dari" : "Tambah ke"} favorit">${note.favorite ? "★ Favorit" : "☆ Favorit"}</button>
+        <button class="mini" data-note-action="edit" data-note-id="${esc(note.id)}">Edit</button>
+        <button class="mini danger" data-note-action="delete" data-note-id="${esc(note.id)}">Hapus</button>
+      </div>
+    </article>`).join("")}</div>`;
+  } catch (error) {
+    reportError(error);
+    list.innerHTML = `<div class="card error-state"><strong>Catatan tidak dapat dimuat</strong><p>${esc(error?.message || "Terjadi kesalahan saat membaca catatan.")}</p><button class="secondary" data-note-action="retry">Coba lagi</button></div>`;
+  }
+}
+
+async function openNotes(options = {}) {
+  if (!isReady) return;
+  if (!confirmNoteDiscard()) return;
+  try {
+    if (!notesService) throw new Error("Core System catatan tidak tersedia.");
+    clearContactListUrls();
+    clearFamilyTreePhotoUrls();
+    await refreshNotes();
+    activeModule = "Catatan";
+    document.getElementById("main").classList.add("hidden");
+    const view = document.getElementById("view");
+    view.classList.remove("hidden");
+    document.querySelectorAll(".nav-item").forEach(button => button.classList.remove("active"));
+    view.innerHTML = `<div class="view-title"><button class="back" id="notesBack">←</button><h1>Catatan</h1></div>
+      <div class="notes-toolbar">
+        <input class="searchbox" id="notesSearch" type="search" placeholder="Cari judul, isi, kategori, atau folder…" aria-label="Cari catatan">
+        <select class="searchbox" id="notesCategoryFilter" aria-label="Filter kategori"><option value="">Semua kategori</option>${noteCategories.map(category => `<option value="${esc(category.id)}">${esc(category.name)}</option>`).join("")}</select>
+        <select class="searchbox" id="notesFolderFilter" aria-label="Filter folder"><option value="">Semua folder</option>${noteFolders.map(folder => `<option value="${esc(folder.id)}">${esc(noteFolderPath(folder))}</option>`).join("")}</select>
+      </div>
+      <div class="notes-toolbar notes-sort-toolbar">
+        <label class="sort-control">Urutkan<select class="searchbox" id="notesSort"><option value="updatedAt">Terakhir diperbarui</option><option value="createdAt">Tanggal dibuat</option><option value="title">Judul</option></select></label>
+        <button class="secondary" id="notesDirection" aria-label="Urutan menurun">${noteSortDirection === "asc" ? "↑" : "↓"}</button>
+        <button class="secondary" id="notesFavorites" aria-pressed="false">☆ Favorit</button>
+        <button class="secondary" id="notesPinned" aria-pressed="false">⌖ Disematkan</button>
+      </div>
+      <div class="action-row notes-main-actions"><button class="primary" id="newNote">＋ Catatan baru</button><button class="secondary" id="manageNotes">Folder & kategori</button></div>
+      <div id="notesList" aria-live="polite"><div class="card notes-loading" role="status">Memuat catatan…</div></div>`;
+    document.getElementById("notesBack").onclick = showHome;
+    document.getElementById("notesSearch").oninput = () => void drawNotes();
+    document.getElementById("notesCategoryFilter").onchange = () => void drawNotes();
+    document.getElementById("notesFolderFilter").onchange = () => void drawNotes();
+    document.getElementById("notesSort").value = noteSortBy;
+    document.getElementById("notesSort").onchange = event => {
+      noteSortBy = event.target.value;
+      void drawNotes();
+    };
+    document.getElementById("notesDirection").onclick = event => {
+      noteSortDirection = noteSortDirection === "asc" ? "desc" : "asc";
+      event.currentTarget.textContent = noteSortDirection === "asc" ? "↑" : "↓";
+      event.currentTarget.setAttribute("aria-label", noteSortDirection === "asc" ? "Urutan menaik" : "Urutan menurun");
+      void drawNotes();
+    };
+    for (const id of ["notesFavorites", "notesPinned"]) {
+      document.getElementById(id).onclick = event => {
+        const selected = event.currentTarget.getAttribute("aria-pressed") !== "true";
+        event.currentTarget.setAttribute("aria-pressed", String(selected));
+        event.currentTarget.classList.toggle("selected", selected);
+        event.currentTarget.textContent = id === "notesFavorites" ? `${selected ? "★" : "☆"} Favorit` : `${selected ? "⌖" : "⌖"} Disematkan`;
+        void drawNotes();
+      };
+    }
+    document.getElementById("newNote").onclick = () => void openNoteEditor();
+    document.getElementById("manageNotes").onclick = () => void manageNotesMetadata();
+    document.getElementById("notesList").onclick = event => {
+      if (!(event.target instanceof Element)) return;
+      const button = event.target.closest("[data-note-action]");
+      if (!button) return;
+      const { noteAction: action, noteId } = button.dataset;
+      if (action === "new") void openNoteEditor();
+      if (action === "retry") void drawNotes();
+      if (action === "detail") void showNoteDetail(noteId);
+      if (action === "edit") void openNoteEditor(noteId);
+      if (action === "delete") void deleteNote(noteId);
+      if (action === "togglePinned" || action === "toggleFavorite") void toggleNote(noteId, action === "togglePinned" ? "pinned" : "favorite");
+    };
+    await drawNotes();
+    if (options.newNote) await openNoteEditor();
+    else if (options.noteId) await showNoteDetail(options.noteId);
+  } catch (error) {
+    reportError(error);
+    document.getElementById("main").classList.add("hidden");
+    const view = document.getElementById("view");
+    view.classList.remove("hidden");
+    view.innerHTML = `<div class="card error-state"><strong>Catatan belum dapat dibuka</strong><p>${esc(error?.message || "Terjadi kesalahan saat membaca catatan.")}</p><button class="primary" id="retryNotes">Coba lagi</button></div>`;
+    document.getElementById("retryNotes").onclick = () => void openNotes(options);
+  }
+}
+
+async function showNoteDetail(noteId) {
+  try {
+    const note = await notesService.get(noteId);
+    if (!note) throw new Error("Catatan tidak ditemukan.");
+    const category = noteCategories.find(item => item.id === note.categoryId);
+    const folder = noteFolders.find(item => item.id === note.folderId);
+    document.getElementById("modalTitle").textContent = note.title;
+    document.getElementById("modalBody").innerHTML = `<div class="note-detail-meta">
+        <span>${esc(category?.name || "Tanpa kategori")}</span><span>${esc(folder ? noteFolderPath(folder) : "Tanpa folder")}</span>
+        <span>Dibuat ${noteDate(note.createdAt, true)}</span><span>Diperbarui ${noteDate(note.updatedAt, true)}</span>
+      </div><div class="note-detail-body">${esc(note.body || "Catatan ini belum memiliki isi.")}</div>
+      <div class="action-row note-detail-actions">
+        <button class="primary" data-note-detail-action="edit" data-note-id="${esc(note.id)}">Edit catatan</button>
+        <button class="secondary" data-note-detail-action="pin" data-note-id="${esc(note.id)}">${note.pinned ? "Lepas sematan" : "Sematkan"}</button>
+        <button class="secondary" data-note-detail-action="favorite" data-note-id="${esc(note.id)}">${note.favorite ? "★ Favorit" : "☆ Favorit"}</button>
+        <button class="secondary danger" data-note-detail-action="delete" data-note-id="${esc(note.id)}">Hapus</button>
+      </div>`;
+    openModal();
+    document.getElementById("modalBody").onclick = event => {
+      if (!(event.target instanceof Element)) return;
+      const button = event.target.closest("[data-note-detail-action]");
+      if (!button) return;
+      const { noteDetailAction: action, noteId: id } = button.dataset;
+      closeModal();
+      if (action === "edit") void openNoteEditor(id);
+      else if (action === "delete") void deleteNote(id);
+      else void toggleNote(id, action === "pin" ? "pinned" : "favorite").then(() => showNoteDetail(id)).catch(reportError);
+    };
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function toggleNote(noteId, field) {
+  try {
+    await notesService.toggle(noteId, field);
+    await refreshNotes();
+    await drawNotes();
+    void renderNotesDashboard();
+    toast(field === "pinned" ? "Status sematan diperbarui." : "Status favorit diperbarui.");
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function deleteNote(noteId) {
+  const note = await notesService.get(noteId);
+  if (!note || !confirm(`Hapus catatan “${note.title}” secara permanen?`)) return;
+  try {
+    await notesService.delete(noteId);
+    closeModal();
+    await refreshNotes();
+    await drawNotes();
+    void renderNotesDashboard();
+    toast("Catatan dihapus.");
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+function updateNoteSaveStatus(message) {
+  const status = document.getElementById("noteSaveStatus");
+  if (!status || !noteEditorState) return;
+  const dirty = notesService.isDraftDirty(noteEditorState);
+  status.textContent = message || (noteEditorState.saving ? "Menyimpan…" : noteEditorState.saveError ? "Gagal menyimpan · perubahan belum tersimpan" : dirty ? "Belum disimpan" : "Semua perubahan tersimpan");
+  status.classList.toggle("is-dirty", dirty);
+  status.classList.toggle("is-saving", Boolean(noteEditorState.saving));
+  const saving = Boolean(noteEditorState.saving);
+  document.querySelectorAll("#noteEditorForm input, #noteEditorForm textarea, #noteEditorForm select").forEach(control => {
+    control.disabled = saving;
+  });
+  document.getElementById("saveNote")?.toggleAttribute("disabled", saving);
+  document.getElementById("cancelNoteEdit")?.toggleAttribute("disabled", saving);
+  document.getElementById("noteEditorBack")?.toggleAttribute("disabled", saving);
+}
+
+async function openNoteEditor(noteId = "") {
+  try {
+    const note = noteId ? await notesService.get(noteId) : null;
+    if (noteId && !note) throw new Error("Catatan yang akan diedit tidak ditemukan.");
+    noteEditorState = notesService.createDraft(note || {});
+    activeModule = "Catatan";
+    const view = document.getElementById("view");
+    view.classList.remove("hidden");
+    document.getElementById("main").classList.add("hidden");
+    view.innerHTML = `<div class="view-title"><button class="back" id="noteEditorBack" aria-label="Kembali ke daftar catatan">←</button><h1>${note ? "Edit catatan" : "Catatan baru"}</h1></div>
+      <div class="note-save-status" id="noteSaveStatus" role="status">Semua perubahan tersimpan</div>
+      <form id="noteEditorForm" class="note-editor">
+        <div class="field"><label for="noteTitleInput">Judul</label><input id="noteTitleInput" maxlength="200" required placeholder="Contoh: Ide untuk akhir pekan" value="${esc(note?.title || "")}"></div>
+        <div class="notes-editor-selects">
+          <div class="field"><label for="noteCategoryInput">Kategori</label><select id="noteCategoryInput">${noteCategoryOptions(note?.categoryId || "")}</select></div>
+          <div class="field"><label for="noteFolderInput">Folder</label><select id="noteFolderInput">${noteFolderOptions(note?.folderId || "")}</select></div>
+        </div>
+        <div class="field note-body-field"><label for="noteBodyInput">Isi catatan</label><textarea id="noteBodyInput" maxlength="200000" placeholder="Tulis catatan di sini…">${esc(note?.body || "")}</textarea></div>
+        <div class="note-editor-flags">
+          <label><input type="checkbox" id="notePinnedInput" ${note?.pinned ? "checked" : ""}> Sematkan</label>
+          <label><input type="checkbox" id="noteFavoriteInput" ${note?.favorite ? "checked" : ""}> Favorit</label>
+        </div>
+        <div class="action-row note-editor-actions"><button class="primary" id="saveNote" type="submit">Simpan catatan</button><button class="secondary" id="cancelNoteEdit" type="button">Batal</button></div>
+      </form>`;
+    const back = async () => {
+      if (!confirmNoteDiscard()) return;
+      noteEditorState = null;
+      await openNotes();
+    };
+    document.getElementById("noteEditorBack").onclick = () => void back();
+    document.getElementById("cancelNoteEdit").onclick = () => void back();
+    const readDraft = () => {
+      noteEditorState.draft.title = document.getElementById("noteTitleInput").value;
+      noteEditorState.draft.body = document.getElementById("noteBodyInput").value;
+      noteEditorState.draft.categoryId = document.getElementById("noteCategoryInput").value;
+      noteEditorState.draft.folderId = document.getElementById("noteFolderInput").value;
+      noteEditorState.draft.pinned = document.getElementById("notePinnedInput").checked;
+      noteEditorState.draft.favorite = document.getElementById("noteFavoriteInput").checked;
+      noteEditorState.saveError = false;
+      updateNoteSaveStatus();
+    };
+    document.getElementById("noteEditorForm").oninput = readDraft;
+    document.getElementById("noteEditorForm").onchange = readDraft;
+    document.getElementById("noteEditorForm").onsubmit = async event => {
+      event.preventDefault();
+      readDraft();
+      noteEditorState.saveError = false;
+      noteEditorState.saving = true;
+      updateNoteSaveStatus("Menyimpan…");
+      try {
+        const savedId = await notesService.save(noteEditorState.draft);
+        const saved = await notesService.get(savedId);
+        notesService.markDraftSaved(noteEditorState, saved);
+        await refreshNotes();
+        await drawNotes();
+        void renderNotesDashboard();
+        updateNoteSaveStatus("Semua perubahan tersimpan");
+        toast(noteId ? "Catatan diperbarui." : "Catatan disimpan.");
+      } catch (error) {
+        noteEditorState.saveError = true;
+        updateNoteSaveStatus();
+        reportError(error);
+      } finally {
+        if (noteEditorState) noteEditorState.saving = false;
+        updateNoteSaveStatus();
+      }
+    };
+    updateNoteSaveStatus();
+    document.getElementById("noteTitleInput").focus();
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function noteNameForm(title, label, value, onSave) {
+  document.getElementById("modalTitle").textContent = title;
+  document.getElementById("modalBody").innerHTML = `<form id="noteNameForm"><div class="field"><label for="noteNameInput">${esc(label)}</label><input id="noteNameInput" maxlength="100" required value="${esc(value)}"></div><div class="action-row"><button class="primary" type="submit">Simpan</button><button class="secondary" type="button" id="cancelNoteName">Batal</button></div></form>`;
+  openModal();
+  document.getElementById("cancelNoteName").onclick = closeModal;
+  document.getElementById("noteNameForm").onsubmit = async event => {
+    event.preventDefault();
+    try {
+      await onSave(document.getElementById("noteNameInput").value);
+    } catch (error) {
+      reportError(error);
+    }
+  };
+}
+
+async function manageNotesMetadata() {
+  try {
+    await refreshNotes();
+    const categories = noteCategories.map(category => `<div class="metadata-row"><span>${esc(category.name)}</span><span><button class="mini" data-note-category-rename="${esc(category.id)}">Ubah nama</button><button class="mini danger" data-note-category-delete="${esc(category.id)}">Hapus</button></span></div>`).join("") || '<p class="empty">Belum ada kategori.</p>';
+    const folders = noteFolders.map(folder => `<div class="metadata-row"><span>${esc(noteFolderPath(folder))}</span><span><button class="mini" data-note-folder-rename="${esc(folder.id)}">Ubah nama</button><button class="mini danger" data-note-folder-delete="${esc(folder.id)}">Hapus</button></span></div>`).join("") || '<p class="empty">Belum ada folder.</p>';
+    document.getElementById("modalTitle").textContent = "Folder & kategori catatan";
+    document.getElementById("modalBody").innerHTML = `<section class="document-manager-section"><h3>Kategori</h3>${categories}
+      <form id="newNoteCategory"><div class="field"><label for="newNoteCategoryName">Kategori baru</label><input id="newNoteCategoryName" maxlength="100" required></div><button class="secondary" type="submit">Tambah kategori</button></form></section>
+      <section class="document-manager-section"><h3>Folder</h3>${folders}
+      <form id="newNoteFolder"><div class="field"><label for="newNoteFolderName">Folder baru</label><input id="newNoteFolderName" maxlength="100" required></div>
+      <div class="field"><label for="newNoteFolderParent">Folder induk</label><select id="newNoteFolderParent"><option value="">Folder utama</option>${noteFolders.map(folder => `<option value="${esc(folder.id)}">${esc(noteFolderPath(folder))}</option>`).join("")}</select></div>
+      <button class="secondary" type="submit">Tambah folder</button></form></section><div class="action-row"><button class="primary" id="closeNoteManager">Selesai</button></div>`;
+    openModal();
+    document.getElementById("closeNoteManager").onclick = closeModal;
+    document.getElementById("newNoteCategory").onsubmit = async event => {
+      event.preventDefault();
+      try {
+        await notesService.createCategory(document.getElementById("newNoteCategoryName").value);
+        await refreshNotes();
+        await drawNotes();
+        await manageNotesMetadata();
+        toast("Kategori catatan dibuat.");
+      } catch (error) { reportError(error); }
+    };
+    document.getElementById("newNoteFolder").onsubmit = async event => {
+      event.preventDefault();
+      try {
+        await notesService.createFolder(
+          document.getElementById("newNoteFolderName").value,
+          document.getElementById("newNoteFolderParent").value
+        );
+        await refreshNotes();
+        await drawNotes();
+        await manageNotesMetadata();
+        toast("Folder catatan dibuat.");
+      } catch (error) { reportError(error); }
+    };
+    document.getElementById("modalBody").onclick = event => {
+      if (!(event.target instanceof Element)) return;
+      const categoryRename = event.target.closest("[data-note-category-rename]");
+      const categoryDelete = event.target.closest("[data-note-category-delete]");
+      const folderRename = event.target.closest("[data-note-folder-rename]");
+      const folderDelete = event.target.closest("[data-note-folder-delete]");
+      if (categoryRename) {
+        const category = noteCategories.find(item => item.id === categoryRename.dataset.noteCategoryRename);
+        if (category) void noteNameForm("Ubah nama kategori", "Nama kategori", category.name, async name => {
+          await notesService.renameCategory(category.id, name);
+          await refreshNotes();
+          await drawNotes();
+          await manageNotesMetadata();
+        });
+      }
+      if (categoryDelete) {
+        const category = noteCategories.find(item => item.id === categoryDelete.dataset.noteCategoryDelete);
+        if (category && confirm(`Hapus kategori “${category.name}”? Kategori yang masih digunakan tidak dapat dihapus.`)) {
+          void notesService.deleteCategory(category.id).then(async () => {
+            await refreshNotes();
+            await drawNotes();
+            await manageNotesMetadata();
+          }).catch(reportError);
+        }
+      }
+      if (folderRename) {
+        const folder = noteFolders.find(item => item.id === folderRename.dataset.noteFolderRename);
+        if (folder) void noteNameForm("Ubah nama folder", "Nama folder", folder.name, async name => {
+          await notesService.renameFolder(folder.id, name);
+          await refreshNotes();
+          await drawNotes();
+          await manageNotesMetadata();
+        });
+      }
+      if (folderDelete) {
+        const folder = noteFolders.find(item => item.id === folderDelete.dataset.noteFolderDelete);
+        if (folder && confirm(`Hapus folder “${noteFolderPath(folder)}”? Folder yang berisi catatan atau subfolder harus dikosongkan terlebih dahulu.`)) {
+          void notesService.deleteFolder(folder.id).then(async () => {
+            await refreshNotes();
+            await drawNotes();
+            await manageNotesMetadata();
+          }).catch(reportError);
+        }
+      }
+    };
+  } catch (error) {
+    reportError(error);
+  }
+}
+
 async function openModule(name) {
   if (!isReady) return;
+  if (!confirmNoteDiscard()) return;
   try {
     if (name === PRIVATE_MODULE) {
       await openVault();
@@ -2781,6 +3258,10 @@ async function openModule(name) {
     }
     if (name === "Kalkulator") {
       await openCalculator();
+      return;
+    }
+    if (name === "Catatan") {
+      await openNotes();
       return;
     }
     clearContactListUrls();
@@ -2903,6 +3384,7 @@ document.getElementById("modal").onclick = event => {
 };
 
 document.getElementById("quickAdd").onclick = () => {
+  if (!confirmNoteDiscard()) return;
   const options = MODULES.map(item => `<button class="profile-option" data-module="${esc(item[0])}">${item[1]} ${esc(item[0])}</button>`).join("");
   document.getElementById("modalTitle").textContent = "Tambah ke menu";
   document.getElementById("modalBody").innerHTML = `<div class="profile-grid">${options}</div>`;
@@ -2938,6 +3420,8 @@ document.getElementById("quickAdd").onclick = () => {
         void openCalculator().then(() => {
           if (activeModule === "Kalkulator") document.getElementById("calculatorExpression")?.focus();
         });
+      } else if (button.dataset.module === "Catatan") {
+        void openNotes({ newNote: true });
       }
       else void editRecord(button.dataset.module);
     };
@@ -2980,6 +3464,7 @@ document.getElementById("profileBtn").onclick = profile;
 document.querySelector('[data-tab="profile"]').onclick = profile;
 
 function profile() {
+  if (!confirmNoteDiscard()) return;
   clearContactListUrls();
   clearFamilyTreePhotoUrls();
   document.getElementById("main").classList.add("hidden");
@@ -3115,6 +3600,7 @@ document.getElementById("restoreBtn").onclick = () => document.getElementById("r
 document.getElementById("restoreFile").onchange = event => void restore(event);
 document.querySelector('[data-tab="activity"]').onclick = () => void openModule("Aktivitas");
 document.querySelector('[data-tab="search"]').onclick = () => {
+  if (!confirmNoteDiscard()) return;
   clearContactListUrls();
   clearFamilyTreePhotoUrls();
   document.getElementById("main").classList.add("hidden");
@@ -3136,6 +3622,8 @@ document.querySelector('[data-tab="search"]').onclick = () => {
     if (receivable) void openReceivables({ receivableId: receivable.dataset.globalReceivable });
     const calculation = event.target.closest("[data-global-calculation]");
     if (calculation) void openCalculator({ tab: "history" });
+    const note = event.target.closest("[data-global-note]");
+    if (note) void openNotes({ noteId: note.dataset.globalNote });
   };
   document.getElementById("globalSearch").oninput = async event => {
     const query = event.target.value;
@@ -3158,6 +3646,8 @@ document.querySelector('[data-tab="search"]').onclick = () => {
           ? `<button class="card global-search-document" data-global-receivable="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Piutang</small><p class="muted">${esc(item.body || "Buka detail piutang")}</p></button>`
         : item.store === "calculations"
           ? `<button class="card global-search-document" data-global-calculation="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Kalkulator</small><p class="muted">${esc(item.body || "Buka riwayat kalkulator")}</p></button>`
+        : item.store === "notes"
+          ? `<button class="card global-search-document" data-global-note="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Catatan</small><p class="muted">${esc(item.body || "Buka catatan")}</p></button>`
         : item.store === "payments"
           ? ""
         : `<article class="card"><strong>${esc(item.title)}</strong><small class="muted"> · ${esc(item.module || item.store)}</small><p class="muted">${esc(item.body || "")}</p></article>`

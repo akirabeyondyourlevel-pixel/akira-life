@@ -836,7 +836,7 @@
       familyMembers: [["familyRelations", null]],
       brands: [["products", "byBrandId"], ["brandExpenses", "byBrandId"], ["brandAssets", "byBrandId"]],
       albums: [["media", "byAlbumId"]],
-      categories: [["documents", "byCategory"], ["contacts", "byCategory"], ["debts", "byCategory"], ["receivables", "byCategory"], ["products", "byCategory"], ["schedules", "byCategory"], ["portfolioItems", "byCategory"], ["brandExpenses", "byCategory"], ["brandAssets", "byCategory"]],
+      categories: [["documents", "byCategory"], ["contacts", "byCategory"], ["debts", "byCategory"], ["receivables", "byCategory"], ["notes", null], ["products", "byCategory"], ["schedules", "byCategory"], ["portfolioItems", "byCategory"], ["brandExpenses", "byCategory"], ["brandAssets", "byCategory"]],
       folders: [["documents", "byFolder"], ["notes", "byFolder"], ["folders", "byParentId"]],
       debts: [["payments", "byAccountId"]],
       receivables: [["payments", "byAccountId"]],
@@ -869,6 +869,8 @@
                 ? request.result.filter(payment => payment.accountId === id && payment.accountType === (storeName === "debts" ? "debt" : "receivable"))
                 : dependentName === "media"
                   ? request.result.filter(media => media.ownerId === id)
+                  : dependentName === "notes" && storeName === "categories"
+                    ? request.result.filter(note => note.categoryId === id)
                   : request.result;
             if (linked.length) {
               protectedError = new Error("Data masih memiliki relasi. Hapus atau pindahkan relasinya terlebih dahulu.");
