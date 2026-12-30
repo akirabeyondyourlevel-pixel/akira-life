@@ -11,7 +11,8 @@
 - Tambahkan production build statis dan GitHub Pages workflow untuk branch `akira-life-development`; precache Gallery, ZIP backup, dan dokumentasi.
 - Tambahkan pengujian fokus Gallery, ZIP universal, recovery dan PWA. Regresi lengkap lulus (25/25), pemeriksaan sintaks dan whitespace lulus, dan production build menghasilkan 27 aset.
 - Perbaiki factory universal backup agar tersedia sinkron bagi UI; validasi test kini memastikan layanan ZIP dapat dipanggil langsung saat aplikasi berjalan.
-- Push dan verifikasi deployment GitHub Pages dilakukan setelah commit; browser native belum tersedia untuk validasi perangkat.
+- Commit `efe0cbc` sudah dipush; job test/build GitHub Actions sukses, tetapi job deploy ditolak oleh aturan environment `github-pages` yang tidak mengizinkan branch `akira-life-development`. Perubahan aturan via API tidak tersedia untuk token runtime (HTTP 403); perlu tindakan pemilik repo dan rerun deploy.
+- Browser native/Android belum tersedia untuk validasi perangkat.
 
 ## Unreleased — Modul 11: Portfolio
 

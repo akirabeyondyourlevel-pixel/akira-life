@@ -15,7 +15,8 @@
 - [x] Suite regresi Modul 1–12: 25 test lulus, 0 gagal.
 - [x] Syntax check seluruh JavaScript aplikasi/test dan `git diff --check`: lulus.
 - [x] Production build statis: `npm run build` berhasil menghasilkan 27 aset.
-- [ ] Commit, push ke `akira-life-development`, dan verifikasi workflow serta URL GitHub Pages.
+- [x] Commit `efe0cbc` dipush ke `akira-life-development`; workflow build/test berhasil.
+- [ ] Deploy ditolak oleh proteksi environment `github-pages` karena branch development belum diizinkan. Penambahan branch melalui API mendapat HTTP 403; pemilik repo perlu mengizinkan branch ini pada Settings → Environments → `github-pages` → Deployment branches, lalu rerun deploy.
 - [x] Dokumentasi Recovery Kit, arsitektur, skema, backup/restore, progres, testing, dan changelog diperbarui.
 
 ## Modul 11 — Portfolio
@@ -96,7 +97,7 @@
 
 ## Batasan dan langkah verifikasi tersisa
 
-- Commit/push dan workflow GitHub Pages masih menunggu penyelesaian; URL deployment belum diverifikasi.
+- Workflow test/build berhasil pada GitHub Actions, tetapi deploy belum berhasil karena kebijakan branch environment; HTTP 200 pada URL adalah deployment lama dari `main`, bukan bukti rilis commit ini.
 - Lingkungan ini tidak menyediakan browser native. Install PWA Android, interaksi DOM nyata, kuota browser, restart browser, mode offline fisik, dan preview media pada Chrome/Android belum diuji.
 - ZIP universal menggunakan ZIP32 tanpa kompresi dan dibatasi memori browser; backup sangat besar dapat gagal tanpa mengubah database.
 - Pengingat Schedule tidak dijamin saat browser ditutup; tanpa backend/push, pengingat hanya berfungsi saat aplikasi berjalan.
