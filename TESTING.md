@@ -16,6 +16,7 @@ node --check calculator.js
 node --check notes.js
 node --check schedule.js
 node --check studio.js
+node --check portfolio.js
 node --check app.js
 node --check sw.js
 ```
@@ -52,11 +53,13 @@ node --check sw.js
 
 `tests/studio.test.js` menguji CRUD workspace/proyek/tugas/catatan/aset, arsip dan aktivasi kembali, validasi relasi brand/proyek berdasarkan ID, isolasi data antar-workspace, pencarian/filter/sorting, progres proyek dari tugas, deadline terlambat/akan datang, sinkronisasi pengingat Schedule, logo dan lampiran Blob beserta relasi/penghapusan aman, persistence, pencarian global, statistik aktivitas, serta backup/restore.
 
+`tests/portfolio.test.js` menguji CRUD karya, validasi tanggal/tautan/status, kategori dan rename, tag/pencarian/filter/sorting, favorit/pin, cover dan lampiran Blob, validasi signature/format, referensi media Core, hubungan ID brand/proyek dan larangan hapus proyek yang tertaut, statistik dashboard, persistence setelah reopen, pencarian global, serta backup/restore metadata dan Blob.
+
 `tests/pwa.test.js` memeriksa URL manifest/aset pada subpath GitHub Pages dan mensimulasikan install/activate/fallback navigasi service worker.
 
 ## Hasil terakhir
 
-Node.js v24.22.2: **21 test lulus, 0 gagal** untuk Core, Vault, Documents, Contacts, Family Tree, Debt, Receivables, Calculator, Notes, Schedule, AKIRA Studio, dan PWA. Syntax check seluruh JavaScript aplikasi/test serta `git diff --check` lulus. Instalasi dependency dev sebelumnya melaporkan 0 vulnerability.
+Node.js v24.22.2: **22 test lulus, 0 gagal** untuk Core, Vault, Documents, Contacts, Family Tree, Debt, Receivables, Calculator, Notes, Schedule, AKIRA Studio, Portfolio, dan PWA. Syntax check seluruh JavaScript aplikasi/test serta `git diff --check` lulus. Instalasi dependency dev sebelumnya melaporkan 0 vulnerability.
 
 ## Batas pengujian
 

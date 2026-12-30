@@ -16,6 +16,7 @@ const calculatorService = globalThis.AkiraCalculator && storage ? globalThis.Aki
 const notesService = globalThis.AkiraNotes && storage ? globalThis.AkiraNotes.create(storage) : null;
 const scheduleService = globalThis.AkiraSchedule && storage ? globalThis.AkiraSchedule.create(storage) : null;
 const studioService = globalThis.AkiraStudio && storage ? globalThis.AkiraStudio.create(storage, scheduleService) : null;
+const portfolioService = globalThis.AkiraPortfolio && storage ? globalThis.AkiraPortfolio.create(storage) : null;
 const LEDGER_CONFIGS = {
   debt: { service: debtsService, title: "Utang", personField: "lenderName", dateField: "loanDate", partyLabel: "Pemberi pinjaman", amountLabel: "Jumlah utang awal", startDateLabel: "Tanggal pinjaman", startDateHelp: "Tanggal pinjaman", dashboardId: "debtDashboard", idOption: "debtId" },
   receivable: { service: receivablesService, title: "Piutang", personField: "borrowerName", dateField: "lentDate", partyLabel: "Peminjam", amountLabel: "Nominal awal", startDateLabel: "Tanggal uang dipinjamkan", dashboardId: "receivableDashboard" }
@@ -85,6 +86,11 @@ let studioProjectFilters = { status: "", sortBy: "updatedAt" };
 let studioTaskFilters = { brandId: "", status: "", priority: "", projectId: "", dueBefore: "", sortBy: "deadline" };
 let studioUrls = [];
 let activeStudioModalUrl = null;
+let portfolioRows = [];
+let portfolioCategories = [];
+let portfolioViewMode = "grid";
+let portfolioUrls = [];
+let portfolioDashboardRevision = 0;
 let booting = false;
 let isReady = false;
 
@@ -156,6 +162,7 @@ function renderHome() {
   void renderNotesDashboard();
   void renderScheduleDashboard();
   void renderStudioDashboard();
+  void renderPortfolioDashboard();
 }
 
 function formatRupiah(value) {
@@ -478,6 +485,7 @@ function showHome() {
   clearContactListUrls();
   clearFamilyTreePhotoUrls();
   clearStudioUrls();
+  clearPortfolioUrls();
   activeModule = null;
   document.getElementById("main").classList.remove("hidden");
   document.getElementById("view").classList.add("hidden");
@@ -3535,6 +3543,39 @@ async function renderStudioDashboard() {
   }
 }
 
+function clearPortfolioUrls() {
+  for (const url of portfolioUrls) URL.revokeObjectURL(url);
+  portfolioUrls = [];
+}
+
+async function renderPortfolioDashboard() {
+  const container = document.getElementById("portfolioDashboard");
+  if (!container || !portfolioService) return;
+  const revision = ++portfolioDashboardRevision;
+  try {
+    const summary = await portfolioService.dashboard();
+    if (revision !== portfolioDashboardRevision || !document.getElementById("portfolioDashboard")) return;
+    const latest = summary.latest.slice(0, 3);
+    container.innerHTML = `<div class="section-head"><h2>Portofolio</h2><button class="text-btn" data-portfolio-dashboard-open>Buka</button></div>
+      <div class="portfolio-home-stats"><span><strong>${summary.total}</strong> karya</span><span><strong>${summary.favoriteCount}</strong> favorit</span><span><strong>${summary.pinnedCount}</strong> disematkan</span></div>
+      ${summary.byCategory.length ? `<div class="portfolio-home-categories">${summary.byCategory.map(category => `<span>${esc(category.name)} · ${category.count}</span>`).join("")}</div>` : ""}
+      ${latest.length ? `<div class="portfolio-home-latest"><strong>Karya terbaru</strong>${latest.map(item => `<button data-portfolio-dashboard-item="${esc(item.id)}"><span>${esc(item.title)}</span><small>${esc(item.categoryName || "Tanpa kategori")} · ${esc(formatDocumentDate(item.date))}</small></button>`).join("")}</div>` : '<p class="muted">Belum ada karya tersimpan.</p>'}
+      ${summary.favorites.length ? `<div class="portfolio-home-latest"><strong>Karya favorit</strong>${summary.favorites.slice(0, 3).map(item => `<button data-portfolio-dashboard-item="${esc(item.id)}"><span>★ ${esc(item.title)}</span><small>${esc(item.categoryName || "Tanpa kategori")}</small></button>`).join("")}</div>` : ""}
+      <button class="secondary portfolio-home-open" data-portfolio-dashboard-open>Kelola karya</button>`;
+    container.onclick = event => {
+      if (!(event.target instanceof Element)) return;
+      const item = event.target.closest("[data-portfolio-dashboard-item]");
+      if (item) void openPortfolio({ itemId: item.dataset.portfolioDashboardItem });
+      if (event.target.closest("[data-portfolio-dashboard-open]")) void openPortfolio();
+    };
+  } catch (error) {
+    if (revision !== portfolioDashboardRevision) return;
+    reportError(error);
+    container.innerHTML = `<div class="section-head"><h2>Portofolio</h2></div><p class="error-state">Ringkasan Portofolio tidak dapat dimuat. ${esc(error?.message || "")}</p><button class="secondary" data-portfolio-dashboard-retry>Coba lagi</button>`;
+    container.querySelector("[data-portfolio-dashboard-retry]").onclick = () => void renderPortfolioDashboard();
+  }
+}
+
 async function drawStudio() {
   if (!studioService) throw new Error("Core System AKIRA Studio tidak tersedia.");
   clearStudioUrls();
@@ -3688,6 +3729,7 @@ async function openStudio(options = {}) {
     clearContactListUrls();
     clearFamilyTreePhotoUrls();
     clearStudioUrls();
+    clearPortfolioUrls();
     activeModule = "AKIRA Studio";
     document.getElementById("main").classList.add("hidden");
     view.classList.remove("hidden");
@@ -4439,6 +4481,405 @@ async function manageNotesMetadata() {
   }
 }
 
+async function refreshPortfolio() {
+  if (!portfolioService) throw new Error("Core System Portofolio tidak tersedia.");
+  [portfolioCategories, portfolioRows] = await Promise.all([portfolioService.categories(), portfolioService.list()]);
+}
+
+function portfolioCategoryOptions(selected = "") {
+  return `<option value="">Tanpa kategori</option>${portfolioCategories.map(category =>
+    `<option value="${esc(category.id)}" ${category.id === selected ? "selected" : ""}>${esc(category.name)}</option>`
+  ).join("")}`;
+}
+
+async function drawPortfolio() {
+  const list = document.getElementById("portfolioList");
+  if (!list || !portfolioService) return;
+  clearPortfolioUrls();
+  try {
+    const categoryFilter = document.getElementById("portfolioCategoryFilter");
+    const selectedCategory = categoryFilter?.value || "";
+    if (categoryFilter) {
+      categoryFilter.innerHTML = `<option value="">Semua kategori</option>${portfolioCategories.map(category =>
+        `<option value="${esc(category.id)}">${esc(category.name)}</option>`
+      ).join("")}`;
+      if (portfolioCategories.some(category => category.id === selectedCategory)) categoryFilter.value = selectedCategory;
+    }
+    const rows = await portfolioService.list({
+      query: document.getElementById("portfolioSearch")?.value || "",
+      categoryId: categoryFilter?.value || "",
+      status: document.getElementById("portfolioStatusFilter")?.value || "",
+      dateFrom: document.getElementById("portfolioDateFrom")?.value || "",
+      dateTo: document.getElementById("portfolioDateTo")?.value || "",
+      favoritesOnly: document.getElementById("portfolioFavorites")?.getAttribute("aria-pressed") === "true",
+      pinnedOnly: document.getElementById("portfolioPinned")?.getAttribute("aria-pressed") === "true",
+      sortBy: document.getElementById("portfolioSort")?.value || "newest"
+    });
+    if (!rows.length) {
+      list.innerHTML = portfolioRows.length
+        ? '<div class="card empty-state"><span class="empty-state-icon">⌕</span><strong>Karya tidak ditemukan</strong><p>Ubah pencarian, kategori, tanggal, atau filter.</p></div>'
+        : '<div class="card empty-state"><span class="empty-state-icon">▱</span><strong>Belum ada karya</strong><p>Simpan karya, proyek, dan media portofolio secara lokal.</p><button class="primary" data-portfolio-action="new">＋ Tambah karya</button></div>';
+      return;
+    }
+    const cards = [];
+    for (const item of rows) {
+      const coverUrl = await portfolioMediaUrl(item.thumbnailMediaId);
+      cards.push(`<article class="card portfolio-card">
+        <button class="portfolio-card-cover" data-portfolio-action="detail" data-portfolio-id="${esc(item.id)}" aria-label="Buka detail ${esc(item.title)}">
+          ${coverUrl ? `<img src="${esc(coverUrl)}" alt="Cover ${esc(item.title)}">` : '<span>▱</span>'}
+        </button>
+        <div class="portfolio-card-body">
+          <div class="portfolio-card-heading"><button class="portfolio-title" data-portfolio-action="detail" data-portfolio-id="${esc(item.id)}">${esc(item.title)}</button><span class="portfolio-status">${esc(portfolioService.STATUSES[item.status] || item.status)}</span></div>
+          <p>${esc(item.description || "Belum ada deskripsi.")}</p>
+          <div class="portfolio-meta"><span>${esc(item.categoryName || "Tanpa kategori")}</span><span>${esc(formatDocumentDate(item.date))}</span></div>
+          ${item.tags?.length ? `<div class="portfolio-tags">${item.tags.map(tag => `<span>${esc(tag)}</span>`).join("")}</div>` : ""}
+          ${item.brandName ? `<small class="muted">AKIRA Studio · ${esc(item.brandName)}${item.projectName ? ` · ${esc(item.projectName)}` : ""}</small>` : ""}
+          <div class="portfolio-actions">
+            <button class="mini" data-portfolio-action="favorite" data-portfolio-id="${esc(item.id)}" aria-pressed="${item.favorite}">${item.favorite ? "★ Favorit" : "☆ Favorit"}</button>
+            <button class="mini" data-portfolio-action="pin" data-portfolio-id="${esc(item.id)}" aria-pressed="${item.pinned}">${item.pinned ? "Lepas pin" : "Sematkan"}</button>
+            <button class="mini" data-portfolio-action="edit" data-portfolio-id="${esc(item.id)}">Edit</button>
+            <button class="mini danger" data-portfolio-action="delete" data-portfolio-id="${esc(item.id)}">Hapus</button>
+          </div>
+        </div>
+      </article>`);
+    }
+    list.innerHTML = `<div class="portfolio-grid portfolio-${portfolioViewMode}">${cards.join("")}</div>`;
+  } catch (error) {
+    reportError(error);
+    list.innerHTML = `<div class="card error-state"><strong>Portofolio tidak dapat dimuat</strong><p>${esc(error?.message || "Terjadi kesalahan saat membaca karya.")}</p><button class="secondary" data-portfolio-action="retry">Coba lagi</button></div>`;
+  }
+}
+
+async function openPortfolio(options = {}) {
+  if (!isReady) return;
+  if (!confirmNoteDiscard()) return;
+  const view = document.getElementById("view");
+  try {
+    if (!portfolioService) throw new Error("Core System Portofolio tidak tersedia.");
+    clearContactListUrls();
+    clearFamilyTreePhotoUrls();
+    clearStudioUrls();
+    clearPortfolioUrls();
+    await refreshPortfolio();
+    activeModule = "Portofolio";
+    document.getElementById("main").classList.add("hidden");
+    view.classList.remove("hidden");
+    document.querySelectorAll(".nav-item").forEach(button => button.classList.remove("active"));
+    view.innerHTML = `<div class="view-title"><button class="back" id="portfolioBack">←</button><h1>Portofolio Karya</h1></div>
+      <div class="portfolio-toolbar">
+        <input class="searchbox" id="portfolioSearch" type="search" placeholder="Cari judul, deskripsi, kategori, atau tag…" aria-label="Cari karya">
+        <select class="searchbox" id="portfolioCategoryFilter" aria-label="Filter kategori"><option value="">Semua kategori</option>${portfolioCategories.map(category => `<option value="${esc(category.id)}">${esc(category.name)}</option>`).join("")}</select>
+        <select class="searchbox" id="portfolioStatusFilter" aria-label="Filter status"><option value="">Semua status</option>${Object.entries(portfolioService.STATUSES).map(([value, label]) => `<option value="${value}">${esc(label)}</option>`).join("")}</select>
+      </div>
+      <div class="portfolio-toolbar portfolio-filter-toolbar">
+        <label class="sort-control">Dari<input class="searchbox" id="portfolioDateFrom" type="date" aria-label="Tanggal mulai"></label>
+        <label class="sort-control">Sampai<input class="searchbox" id="portfolioDateTo" type="date" aria-label="Tanggal akhir"></label>
+        <label class="sort-control">Urutkan<select class="searchbox" id="portfolioSort"><option value="newest">Terbaru</option><option value="oldest">Terlama</option><option value="title">Alfabetis</option></select></label>
+        <button class="secondary" id="portfolioFavorites" aria-pressed="false">☆ Favorit</button>
+        <button class="secondary" id="portfolioPinned" aria-pressed="false">⌖ Disematkan</button>
+      </div>
+      <div class="action-row portfolio-main-actions"><div class="view-toggle" aria-label="Tampilan karya">
+        <button class="mini ${portfolioViewMode === "grid" ? "selected" : ""}" data-portfolio-view="grid" aria-pressed="${portfolioViewMode === "grid"}">Grid</button>
+        <button class="mini ${portfolioViewMode === "list" ? "selected" : ""}" data-portfolio-view="list" aria-pressed="${portfolioViewMode === "list"}">Daftar</button>
+      </div><button class="secondary" id="managePortfolioCategories">Kategori</button><button class="primary" id="newPortfolioItem">＋ Tambah karya</button></div>
+      <div id="portfolioList" aria-live="polite"><div class="card" role="status">Memuat karya…</div></div>`;
+    document.getElementById("portfolioBack").onclick = showHome;
+    for (const id of ["portfolioSearch", "portfolioCategoryFilter", "portfolioStatusFilter", "portfolioDateFrom", "portfolioDateTo", "portfolioSort"]) {
+      document.getElementById(id).addEventListener(id === "portfolioSearch" ? "input" : "change", () => void drawPortfolio());
+    }
+    document.getElementById("portfolioFavorites").onclick = event => {
+      const button = event.currentTarget;
+      button.setAttribute("aria-pressed", button.getAttribute("aria-pressed") !== "true");
+      void drawPortfolio();
+    };
+    document.getElementById("portfolioPinned").onclick = event => {
+      const button = event.currentTarget;
+      button.setAttribute("aria-pressed", button.getAttribute("aria-pressed") !== "true");
+      void drawPortfolio();
+    };
+    document.getElementById("newPortfolioItem").onclick = () => void openPortfolioForm();
+    document.getElementById("managePortfolioCategories").onclick = () => void managePortfolioCategories();
+    view.onclick = event => {
+      if (!(event.target instanceof Element)) return;
+      const viewButton = event.target.closest("[data-portfolio-view]");
+      if (viewButton) {
+        portfolioViewMode = viewButton.dataset.portfolioView;
+        void drawPortfolio();
+        return;
+      }
+      const button = event.target.closest("[data-portfolio-action]");
+      if (!button) return;
+      const { portfolioAction: action, portfolioId: itemId } = button.dataset;
+      if (action === "new") void openPortfolioForm();
+      else if (action === "retry") void drawPortfolio();
+      else if (action === "detail") void showPortfolioDetail(itemId);
+      else if (action === "edit") void openPortfolioForm(itemId);
+      else if (action === "favorite" || action === "pin") {
+        void portfolioService.toggle(itemId, action === "favorite" ? "favorite" : "pinned")
+          .then(async () => { await refreshPortfolio(); await drawPortfolio(); await renderPortfolioDashboard(); })
+          .catch(reportError);
+      } else if (action === "delete" && confirm("Hapus karya ini beserta seluruh lampiran? Tindakan ini tidak dapat dibatalkan.")) {
+        void portfolioService.remove(itemId).then(async () => {
+          await refreshPortfolio();
+          await drawPortfolio();
+          await renderPortfolioDashboard();
+          toast("Karya dan lampirannya dihapus.");
+        }).catch(reportError);
+      }
+    };
+    await drawPortfolio();
+    if (options.itemId) await showPortfolioDetail(options.itemId);
+    if (options.newItem) await openPortfolioForm();
+  } catch (error) {
+    reportError(error);
+    if (activeModule === "Portofolio") {
+      view.innerHTML = `<section class="card error-state"><h2>Portofolio tidak dapat dimuat</h2><p>${esc(error?.message || "Terjadi kesalahan saat membaca data lokal.")}</p><button class="secondary" data-portfolio-retry>Coba lagi</button></section>`;
+      view.querySelector("[data-portfolio-retry]").onclick = () => void openPortfolio();
+    }
+  }
+}
+
+async function openPortfolioForm(itemId = "") {
+  const existing = itemId ? await portfolioService.get(itemId) : null;
+  const [workspaces, projects] = studioService
+    ? await Promise.all([studioService.listWorkspaces(), studioService.listProjects()])
+    : [[], []];
+  const projectRows = projects.filter(project => !existing?.brandId || project.brandId === existing.brandId || project.id === existing?.projectId);
+  const linkText = (existing?.links || []).map(link => `${link.label}|${link.url}`).join("\n");
+  document.getElementById("modalTitle").textContent = existing ? "Edit karya" : "Tambah karya";
+  document.getElementById("modalBody").innerHTML = `<form id="portfolioForm">
+    <div class="field"><label for="portfolioTitle">Judul karya</label><input id="portfolioTitle" name="title" maxlength="160" required value="${esc(existing?.title || "")}"></div>
+    <div class="field"><label for="portfolioDescription">Deskripsi</label><textarea id="portfolioDescription" name="description" maxlength="20000" rows="5">${esc(existing?.description || "")}</textarea></div>
+    <div class="portfolio-form-grid">
+      <div class="field"><label for="portfolioCategory">Kategori</label><select id="portfolioCategory" name="categoryId">${portfolioCategoryOptions(existing?.categoryId || "")}</select></div>
+      <div class="field"><label for="portfolioDate">Tanggal karya</label><input id="portfolioDate" name="date" type="date" required value="${esc(existing?.date || scheduleDateKey(new Date()))}"></div>
+      <div class="field"><label for="portfolioStatus">Status</label><select id="portfolioStatus" name="status">${Object.entries(portfolioService.STATUSES).map(([value, label]) => `<option value="${value}" ${existing?.status === value ? "selected" : ""}>${esc(label)}</option>`).join("")}</select></div>
+      <div class="field"><label for="portfolioTags">Tag</label><input id="portfolioTags" name="tags" maxlength="1200" placeholder="mis. desain, branding, 2026" value="${esc((existing?.tags || []).join(", "))}"></div>
+    </div>
+    ${workspaces.length ? `<h3>Relasi opsional AKIRA Studio</h3><div class="portfolio-form-grid">
+      <div class="field"><label for="portfolioBrand">Workspace brand</label><select id="portfolioBrand" name="brandId"><option value="">Tanpa relasi</option>${workspaces.map(brand => `<option value="${esc(brand.id)}" ${brand.id === existing?.brandId ? "selected" : ""}>${esc(brand.name)}</option>`).join("")}</select></div>
+      <div class="field"><label for="portfolioProject">Proyek</label><select id="portfolioProject" name="projectId"><option value="">Tanpa proyek</option>${projectRows.map(project => `<option value="${esc(project.id)}" data-brand-id="${esc(project.brandId)}" ${project.id === existing?.projectId ? "selected" : ""}>${esc(project.title)}</option>`).join("")}</select></div>
+    </div>` : ""}
+    <div class="field"><label for="portfolioLinks">Tautan eksternal (satu per baris: label|https://alamat)</label><textarea id="portfolioLinks" name="links" rows="3" placeholder="Website|https://contoh.id&#10;GitHub|https://github.com/...">${esc(linkText)}</textarea></div>
+    <p class="muted">Tautan hanya menerima alamat HTTP atau HTTPS. Lampiran Blob dapat ditambahkan setelah menyimpan karya.</p>
+    <div class="action-row"><button class="primary" type="submit">Simpan karya</button><button class="secondary" type="button" id="cancelPortfolioForm">Batal</button></div>
+  </form>`;
+  openModal();
+  document.getElementById("cancelPortfolioForm").onclick = closeModal;
+  const brandSelect = document.getElementById("portfolioBrand");
+  const projectSelect = document.getElementById("portfolioProject");
+  if (brandSelect && projectSelect) {
+    brandSelect.onchange = () => {
+      const brandId = brandSelect.value;
+      [...projectSelect.options].forEach(option => {
+        option.hidden = Boolean(option.value && brandId && option.dataset.brandId !== brandId);
+        if (option.value && option.hidden && option.selected) projectSelect.value = "";
+      });
+    };
+  }
+  document.getElementById("portfolioForm").onsubmit = async event => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const links = String(data.get("links") || "").split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(line => {
+      const separator = line.indexOf("|");
+      return separator < 0
+        ? { label: "Tautan", url: line }
+        : { label: line.slice(0, separator).trim() || "Tautan", url: line.slice(separator + 1).trim() };
+    });
+    try {
+      const id = await portfolioService.save({
+        id: itemId,
+        title: data.get("title"),
+        description: data.get("description"),
+        categoryId: data.get("categoryId"),
+        date: data.get("date"),
+        status: data.get("status"),
+        tags: String(data.get("tags") || "").split(","),
+        links,
+        brandId: data.get("brandId") || "",
+        projectId: data.get("projectId") || ""
+      });
+      closeModal();
+      await refreshPortfolio();
+      await drawPortfolio();
+      await renderPortfolioDashboard();
+      toast(existing ? "Karya diperbarui." : "Karya tersimpan. Tambahkan media dari detail karya.");
+      if (!existing) await showPortfolioDetail(id);
+    } catch (error) {
+      reportError(error);
+    }
+  };
+}
+
+async function openPortfolioCategoryForm(categoryId = "") {
+  const category = categoryId ? portfolioCategories.find(item => item.id === categoryId) : null;
+  document.getElementById("modalTitle").textContent = category ? "Ubah kategori portofolio" : "Kategori baru";
+  document.getElementById("modalBody").innerHTML = `<form id="portfolioCategoryForm">
+    <div class="field"><label for="portfolioCategoryName">Nama kategori</label><input id="portfolioCategoryName" maxlength="100" required value="${esc(category?.name || "")}"></div>
+    <div class="action-row"><button class="primary" type="submit">Simpan</button><button class="secondary" id="cancelPortfolioCategory" type="button">Batal</button></div>
+  </form>`;
+  openModal();
+  document.getElementById("cancelPortfolioCategory").onclick = () => void managePortfolioCategories();
+  document.getElementById("portfolioCategoryForm").onsubmit = async event => {
+    event.preventDefault();
+    try {
+      if (category) await portfolioService.renameCategory(category.id, document.getElementById("portfolioCategoryName").value);
+      else await portfolioService.createCategory(document.getElementById("portfolioCategoryName").value);
+      await refreshPortfolio();
+      await drawPortfolio();
+      await renderPortfolioDashboard();
+      await managePortfolioCategories();
+    } catch (error) { reportError(error); }
+  };
+}
+
+async function managePortfolioCategories() {
+  document.getElementById("modalTitle").textContent = "Kategori portofolio";
+  document.getElementById("modalBody").innerHTML = `<div class="document-manager-section">
+    ${portfolioCategories.length ? portfolioCategories.map(category => `<div class="metadata-row"><span>${esc(category.name)}</span><span>
+      <button class="mini" data-portfolio-category-rename="${esc(category.id)}">Ubah</button>
+      <button class="mini danger" data-portfolio-category-delete="${esc(category.id)}">Hapus</button>
+    </span></div>`).join("") : '<p class="muted">Belum ada kategori.</p>'}
+    <button class="primary" id="newPortfolioCategory">＋ Kategori baru</button>
+    <button class="secondary" id="closePortfolioCategories">Selesai</button>
+  </div>`;
+  openModal();
+  document.getElementById("newPortfolioCategory").onclick = () => void openPortfolioCategoryForm();
+  document.getElementById("closePortfolioCategories").onclick = closeModal;
+  document.getElementById("modalBody").onclick = event => {
+    if (!(event.target instanceof Element)) return;
+    const rename = event.target.closest("[data-portfolio-category-rename]");
+    const remove = event.target.closest("[data-portfolio-category-delete]");
+    if (rename) void openPortfolioCategoryForm(rename.dataset.portfolioCategoryRename);
+    if (remove) {
+      const category = portfolioCategories.find(item => item.id === remove.dataset.portfolioCategoryDelete);
+      if (category && confirm(`Hapus kategori “${category.name}”? Kategori yang digunakan oleh karya tidak dapat dihapus.`)) {
+        void portfolioService.deleteCategory(category.id).then(async deleted => {
+          if (!deleted) return;
+          await refreshPortfolio();
+          await drawPortfolio();
+          await renderPortfolioDashboard();
+          await managePortfolioCategories();
+        }).catch(reportError);
+      }
+    }
+  };
+}
+
+function portfolioBytes(size) {
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KiB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MiB`;
+}
+
+async function showPortfolioDetail(itemId) {
+  const item = await portfolioService.get(itemId);
+  if (!item) {
+    toast("Karya tidak ditemukan.");
+    return;
+  }
+  document.getElementById("modalTitle").textContent = item.title;
+  let coverUrl = "";
+  const assets = [];
+  for (const media of item.media) {
+    const url = URL.createObjectURL(media.blob);
+    portfolioUrls.push(url);
+    if (media.id === item.thumbnailMediaId) coverUrl = url;
+    let preview = "";
+    if (media.mimeType.startsWith("image/")) preview = `<img class="portfolio-media-image" src="${esc(url)}" alt="${esc(media.name)}">`;
+    else if (media.mimeType.startsWith("video/")) preview = `<video class="portfolio-media-player" src="${esc(url)}" controls preload="metadata"></video>`;
+    else if (media.mimeType.startsWith("audio/")) preview = `<audio class="portfolio-media-player" src="${esc(url)}" controls preload="metadata"></audio>`;
+    else if (media.mimeType === "application/pdf") preview = `<iframe class="portfolio-pdf-preview" src="${esc(url)}" title="Pratinjau ${esc(media.name)}"></iframe>`;
+    else if (media.mimeType === "text/plain" && media.size <= 1024 * 1024) {
+      try { preview = `<pre class="portfolio-text-preview">${esc(await media.blob.text())}</pre>`; }
+      catch { preview = '<p class="muted">Pratinjau teks tidak tersedia.</p>'; }
+    } else preview = '<p class="muted">Pratinjau tidak tersedia di browser. File tetap dapat diunduh.</p>';
+    assets.push(`<article class="portfolio-attachment">
+      ${preview}<div class="portfolio-attachment-meta"><strong>${esc(media.name)}</strong><small>${esc(media.mimeType)} · ${portfolioBytes(media.size)} · ${esc(formatDocumentDate(String(media.createdAt || "").slice(0, 10)))}</small></div>
+      <div class="record-actions"><a class="mini" href="${esc(url)}" download="${esc(media.name)}">Unduh</a>
+        ${media.mimeType.startsWith("image/") ? `<button class="mini" data-portfolio-set-cover="${esc(media.id)}">${media.id === item.thumbnailMediaId ? "Cover aktif" : "Jadikan cover"}</button>` : ""}
+        <button class="mini danger" data-portfolio-remove-media="${esc(media.id)}">Hapus media</button>
+      </div>
+    </article>`);
+  }
+  const links = (item.links || []).map(link => `<div class="portfolio-link-row"><a href="${esc(link.url)}" target="_blank" rel="noopener noreferrer">${esc(link.label)} ↗</a><button class="mini" data-portfolio-copy="${esc(link.url)}">Salin URL</button></div>`).join("");
+  document.getElementById("modalBody").innerHTML = `<div class="portfolio-detail">
+    ${coverUrl ? `<img class="portfolio-detail-cover" src="${esc(coverUrl)}" alt="Cover ${esc(item.title)}">` : ""}
+    <div class="portfolio-detail-meta"><span>${esc(item.categoryName || "Tanpa kategori")}</span><span>${esc(portfolioService.STATUSES[item.status] || item.status)}</span><span>${esc(formatDocumentDate(item.date))}</span></div>
+    <p class="portfolio-detail-description">${esc(item.description || "Belum ada deskripsi.")}</p>
+    ${item.tags?.length ? `<div class="portfolio-tags">${item.tags.map(tag => `<span>${esc(tag)}</span>`).join("")}</div>` : ""}
+    ${item.brandName ? `<p class="muted">AKIRA Studio · ${esc(item.brandName)}${item.projectName ? ` · ${esc(item.projectName)}` : ""}</p>` : ""}
+    ${links ? `<h3>Tautan eksternal</h3>${links}` : ""}
+    <h3>Media (${item.media.length})</h3>
+    ${assets.length ? `<div class="portfolio-attachments">${assets.join("")}</div>` : '<p class="muted">Belum ada lampiran.</p>'}
+    <form id="portfolioMediaUpload" class="portfolio-upload">
+      <label for="portfolioFiles">Tambah gambar atau media (maks. 100 MiB per file)</label>
+      <input id="portfolioFiles" type="file" multiple accept=".png,.jpg,.jpeg,.gif,.webp,.bmp,.avif,.mp4,.m4v,.webm,.ogv,.mp3,.m4a,.oga,.ogg,.wav,.pdf,.txt">
+      <button class="secondary" type="submit">Unggah media</button>
+    </form>
+    <div class="action-row"><button class="primary" data-portfolio-detail-edit="${esc(item.id)}">Edit karya</button>
+      <button class="secondary" data-portfolio-detail-toggle="favorite" data-portfolio-id="${esc(item.id)}">${item.favorite ? "★ Favorit" : "☆ Favorit"}</button>
+      <button class="secondary" data-portfolio-detail-toggle="pinned" data-portfolio-id="${esc(item.id)}">${item.pinned ? "Lepas pin" : "Sematkan"}</button>
+      <button class="mini danger" data-portfolio-detail-delete="${esc(item.id)}">Hapus karya</button>
+    </div>
+  </div>`;
+  openModal();
+  document.getElementById("modalBody").onclick = event => {
+    if (!(event.target instanceof Element)) return;
+    const edit = event.target.closest("[data-portfolio-detail-edit]");
+    const setCover = event.target.closest("[data-portfolio-set-cover]");
+    const removeMedia = event.target.closest("[data-portfolio-remove-media]");
+    const copy = event.target.closest("[data-portfolio-copy]");
+    const toggle = event.target.closest("[data-portfolio-detail-toggle]");
+    const remove = event.target.closest("[data-portfolio-detail-delete]");
+    if (edit) {
+      closeModal();
+      void openPortfolioForm(edit.dataset.portfolioDetailEdit);
+    } else if (setCover) {
+      void portfolioService.setCover(item.id, setCover.dataset.portfolioSetCover).then(async () => {
+        await refreshPortfolio(); await drawPortfolio(); await showPortfolioDetail(item.id);
+      }).catch(reportError);
+    } else if (removeMedia && confirm("Hapus lampiran ini dari karya?")) {
+      void portfolioService.removeMedia(item.id, removeMedia.dataset.portfolioRemoveMedia).then(async () => {
+        await refreshPortfolio(); await drawPortfolio(); await showPortfolioDetail(item.id);
+      }).catch(reportError);
+    } else if (copy) {
+      if (!navigator.clipboard?.writeText) toast("Clipboard tidak tersedia di browser ini.");
+      else void navigator.clipboard.writeText(copy.dataset.portfolioCopy).then(() => toast("URL disalin.")).catch(reportError);
+    } else if (toggle) {
+      void portfolioService.toggle(item.id, toggle.dataset.portfolioDetailToggle).then(async () => {
+        await refreshPortfolio(); await drawPortfolio(); await showPortfolioDetail(item.id); await renderPortfolioDashboard();
+      }).catch(reportError);
+    } else if (remove && confirm("Hapus karya ini beserta semua lampirannya? Tindakan ini tidak dapat dibatalkan.")) {
+      void portfolioService.remove(item.id).then(async () => {
+        closeModal(); await refreshPortfolio(); await drawPortfolio(); await renderPortfolioDashboard(); toast("Karya dihapus.");
+      }).catch(reportError);
+    }
+  };
+  document.getElementById("portfolioMediaUpload").onsubmit = async event => {
+    event.preventDefault();
+    const files = [...document.getElementById("portfolioFiles").files];
+    if (!files.length) {
+      toast("Pilih setidaknya satu file media.");
+      return;
+    }
+    const failures = [];
+    for (const file of files) {
+      try { await portfolioService.addMedia(item.id, file); }
+      catch (error) { failures.push(`${file.name}: ${error.message}`); }
+    }
+    if (failures.length) {
+      console.error("Sebagian media Portofolio gagal diunggah", failures);
+      toast(`${files.length - failures.length} berhasil; ${failures.length} gagal. ${failures[0]}`);
+    } else toast(`${files.length} media ditambahkan.`);
+    try {
+      await refreshPortfolio();
+      await drawPortfolio();
+      await showPortfolioDetail(item.id);
+    } catch (error) { reportError(error); }
+  };
+}
+
 async function openModule(name) {
   if (!isReady) return;
   if (!confirmNoteDiscard()) return;
@@ -4483,9 +4924,14 @@ async function openModule(name) {
       await openStudio();
       return;
     }
+    if (name === "Portofolio") {
+      await openPortfolio();
+      return;
+    }
     clearContactListUrls();
     clearFamilyTreePhotoUrls();
     clearStudioUrls();
+    clearPortfolioUrls();
     activeModule = name;
     document.getElementById("main").classList.add("hidden");
     const view = document.getElementById("view");
@@ -4597,6 +5043,7 @@ function closeModal() {
     studioUrls = studioUrls.filter(url => url !== activeStudioModalUrl);
     activeStudioModalUrl = null;
   }
+  clearPortfolioUrls();
   document.getElementById("modal").classList.add("hidden");
   const body = document.getElementById("modalBody");
   body.replaceChildren();
@@ -4651,6 +5098,8 @@ document.getElementById("quickAdd").onclick = () => {
         void openSchedule({ newSchedule: true });
       } else if (button.dataset.module === "AKIRA Studio") {
         void openStudio({ quickAdd: true });
+      } else if (button.dataset.module === "Portofolio") {
+        void openPortfolio({ newItem: true });
       }
       else void editRecord(button.dataset.module);
     };
@@ -4833,6 +5282,7 @@ document.querySelector('[data-tab="search"]').onclick = () => {
   clearContactListUrls();
   clearFamilyTreePhotoUrls();
   clearStudioUrls();
+  clearPortfolioUrls();
   document.getElementById("main").classList.add("hidden");
   const view = document.getElementById("view");
   view.classList.remove("hidden");
@@ -4860,6 +5310,8 @@ document.querySelector('[data-tab="search"]').onclick = () => {
     if (studio) void openStudio({ recordId: studio.dataset.globalStudio });
     const studioBrand = event.target.closest("[data-global-studio-brand]");
     if (studioBrand) void openStudio({ brandId: studioBrand.dataset.globalStudioBrand });
+    const portfolio = event.target.closest("[data-global-portfolio]");
+    if (portfolio) void openPortfolio({ itemId: portfolio.dataset.globalPortfolio });
   };
   document.getElementById("globalSearch").oninput = async event => {
     const query = event.target.value;
@@ -4890,6 +5342,8 @@ document.querySelector('[data-tab="search"]').onclick = () => {
           ? `<button class="card global-search-document" data-global-studio="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · AKIRA Studio</small><p class="muted">${esc(item.body || "Buka item Studio")}</p></button>`
         : item.store === "brands"
           ? `<button class="card global-search-document" data-global-studio-brand="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Brand / AKIRA Studio</small><p class="muted">${esc(item.body || "Buka workspace brand")}</p></button>`
+        : item.store === "portfolioItems"
+          ? `<button class="card global-search-document" data-global-portfolio="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Portofolio</small><p class="muted">${esc(item.body || "Buka detail karya")}</p></button>`
         : item.store === "payments"
           ? ""
         : `<article class="card"><strong>${esc(item.title)}</strong><small class="muted"> · ${esc(item.module || item.store)}</small><p class="muted">${esc(item.body || "")}</p></article>`
@@ -4908,6 +5362,7 @@ document.getElementById("summaryDate").textContent = new Intl.DateTimeFormat("id
 window.addEventListener("pagehide", () => {
   lockPersonalVault(false);
   clearStudioUrls();
+  clearPortfolioUrls();
 });
 start();
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {

@@ -45,7 +45,7 @@
     contacts: ["photoMediaId"],
     familyMembers: ["photoMediaId"],
     brands: ["logoMediaId"],
-    portfolioItems: ["thumbnailMediaId"],
+    portfolioItems: ["thumbnailMediaId", "mediaIds"],
     brandAssets: ["mediaId"]
   };
 
@@ -686,7 +686,16 @@
     if (row.categoryId) owners.push(["categories", row.categoryId]);
     if (row.folderId && ["documents", "notes", "folders"].includes(storeName)) owners.push(["folders", row.folderId]);
     for (const field of MEDIA_REFERENCE_FIELDS[storeName] || []) {
-      if (row[field]) owners.push(["media", row[field]]);
+      const references = row[field];
+      if (field === "mediaIds" && references !== undefined && !Array.isArray(references)) {
+        throw new TypeError(`${storeName}.${field} harus berupa daftar ID media.`);
+      }
+      if (Array.isArray(references)) {
+        if (new Set(references).size !== references.length || references.some(id => typeof id !== "string" || !id)) {
+          throw new TypeError(`${storeName}.${field} harus berisi ID media unik yang valid.`);
+        }
+        for (const id of references) owners.push(["media", id]);
+      } else if (references) owners.push(["media", references]);
     }
     return putEntityWithOwners(storeName, row, owners);
   }
@@ -835,6 +844,7 @@
     const dependencyMap = {
       familyMembers: [["familyRelations", null]],
       brands: [["products", "byBrandId"], ["brandExpenses", "byBrandId"], ["brandAssets", "byBrandId"]],
+      portfolioItems: [["media", "byOwnerStore"]],
       albums: [["media", "byAlbumId"]],
       categories: [["documents", "byCategory"], ["contacts", "byCategory"], ["debts", "byCategory"], ["receivables", "byCategory"], ["notes", null], ["products", "byCategory"], ["schedules", "byCategory"], ["portfolioItems", "byCategory"], ["brandExpenses", "byCategory"], ["brandAssets", "byCategory"]],
       folders: [["documents", "byFolder"], ["notes", "byFolder"], ["folders", "byParentId"]],
@@ -959,7 +969,9 @@
           request.onsuccess = () => {
             if (transaction.error || referenceError) return;
             const fields = MEDIA_REFERENCE_FIELDS[storeName];
-            const linked = request.result.some(row => fields.some(field => row[field] === id));
+            const linked = request.result.some(row => fields.some(field =>
+              Array.isArray(row[field]) ? row[field].includes(id) : row[field] === id
+            ));
             if (linked) {
               referenceError = new Error("Media masih direferensikan oleh data. Lepaskan referensinya terlebih dahulu.");
               try { transaction.abort(); } catch {}
@@ -1116,7 +1128,17 @@
         if (row.folderId && !maps.folders.has(row.folderId)) throw new BackupFormatError(`${storeName} merujuk ke folder yang tidak ada.`);
         if (row.parentId && storeName === "folders" && !maps.folders.has(row.parentId)) throw new BackupFormatError("Folder merujuk ke parent yang tidak ada.");
         for (const field of MEDIA_REFERENCE_FIELDS[storeName] || []) {
-          if (row[field] && !mediaIds.has(row[field])) throw new BackupFormatError(`${storeName} merujuk ke media yang tidak ada.`);
+          const references = row[field];
+          if (field === "mediaIds" && references !== undefined && !Array.isArray(references)) {
+            throw new BackupFormatError(`${storeName}.${field} harus berupa daftar ID media.`);
+          }
+          if (Array.isArray(references)) {
+            if (new Set(references).size !== references.length || references.some(id => typeof id !== "string" || !mediaIds.has(id))) {
+              throw new BackupFormatError(`${storeName} merujuk ke media yang tidak ada atau berulang.`);
+            }
+          } else if (references && !mediaIds.has(references)) {
+            throw new BackupFormatError(`${storeName} merujuk ke media yang tidak ada.`);
+          }
         }
       }
     }

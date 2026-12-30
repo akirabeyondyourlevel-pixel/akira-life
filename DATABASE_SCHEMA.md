@@ -31,7 +31,7 @@ Semua entitas memakai keyPath `id` kecuali `settings`, `appMeta`, dan `vaultMeta
 | `products` | Produk dengan relasi brand/kategori | `byBrandId`, `byCategory`, `byName` |
 | `brandExpenses` | Pengeluaran brand | `byBrandId`, `byCategory`, `byDate` |
 | `brandAssets` | Aset brand dan file | `byBrandId`, `byCategory`, `byCreatedAt` |
-| `portfolioItems` | Proyek portofolio dan thumbnail | `byStatus`, `byCategory`, `byUpdatedAt` |
+| `portfolioItems` | Karya portofolio, kategori/tag/status, relasi Studio berbasis ID, thumbnail dan daftar media | `byStatus`, `byCategory`, `byUpdatedAt` |
 | `albums` | Metadata album | `byName`, `byUpdatedAt` |
 | `media` | Blob dokumen/foto/video dengan metadata MIME/ukuran/owner/album | `byOwnerStore`, `byOwnerId`, `byAlbumId`, `byMimeType`, `byCreatedAt` |
 
@@ -46,13 +46,14 @@ Store khusus modul sudah tersedia sebagai struktur/API, tetapi tidak seluruhnya 
 - `media` menyimpan `{id,name,mimeType,size,blob,ownerStore,ownerId,albumId,createdAt,updatedAt}`. Blob tetap Blob, tidak dikonversi ke base64.
 - Workspace AKIRA Studio menyimpan identitas/kategori/status dalam `brands` dan menandai `studioWorkspace`; logo menunjuk ke `media` lewat `logoMediaId`. Proyek, tugas, dan catatan brand adalah record Core biasa dengan `created` numerik (untuk validasi backup) serta `brandId`/`projectId` berbasis ID. Lampiran Studio memakai `brandAssets` dan Blob `media` dengan owner yang diverifikasi Core.
 - Dokumen menyimpan Blob di store `media`, dengan `ownerStore: "documents"` dan `ownerId` yang merujuk ke metadata `documents`; row dokumen memegang `mediaId`. Semua bagian masuk backup yang sama.
+- Karya Portofolio memakai `portfolioItems` dengan `categoryId`, `brandId`/`projectId` opsional, tag dan tautan HTTP(S). Row menyimpan `thumbnailMediaId` dan daftar `mediaIds`; setiap media tetap Blob dengan `ownerStore: "portfolioItems"` dan `ownerId` karya. Core memvalidasi setiap ID media dalam transaksi tulis/restore, menolak penghapusan media yang direferensikan, dan melindungi penghapusan karya yang masih memiliki media. Perluasan ini tidak mengubah versi DB.
 - Data pembayaran menggunakan integer rupiah aman (`Number.isSafeInteger`) dan `accountType` (`debt`/`receivable`) + `accountId`.
 
 ## API dan integritas
 
 Core API: `records.get/list/put/delete`, `entities.get/list/put/delete`, `media.get/list/put/delete`, `settings.get/set`, `activity.add/list`, `search`, `vault`, `backup`, `migrateLegacy`, dan `loadApplicationState`. Transaksi IndexedDB tetap internal agar modul tidak dapat menulis plaintext langsung ke store Vault.
 
-Relasi keluarga memerlukan anggota yang ada, menolak self-link, duplikasi spouse/parent, dan siklus parent. Folder memerlukan parent yang ada dan menolak siklus. Payment dan produk/pengeluaran/aset brand memeriksa owner dalam transaksi bersama. Penghapusan kategori/folder/brand/album/orang/akun yang masih direferensikan ditolak.
+Relasi keluarga memerlukan anggota yang ada, menolak self-link, duplikasi spouse/parent, dan siklus parent. Folder memerlukan parent yang ada dan menolak siklus. Payment dan produk/pengeluaran/aset brand memeriksa owner dalam transaksi bersama. Penghapusan kategori/folder/brand/album/orang/akun/karya yang masih direferensikan ditolak.
 
 File media ditulis sebagai Blob dan dapat dihubungkan ke owner dalam satu transaksi. Restore memeriksa daftar seluruh store, key unik, relasi keluarga/pembayaran/brand/folder/kategori/media, dan integritas Vault sebelum transaksi penggantian. Modul Documents memvalidasi mediaId/owner saat membaca dan menghapus file lewat Core API agar aturan referensi tetap berlaku.
 

@@ -1,6 +1,18 @@
 # AKIRA LIFE — Progres Pengembangan
 
-## Status saat ini: Modul 10 — AKIRA Studio
+## Status saat ini: Modul 11 — Portfolio
+
+- [x] Portfolio memakai store Core `portfolioItems`, kategori Core, dan Blob `media`; tidak menambah database, object store, atau sistem backup.
+- [x] CRUD karya dengan detail, kategori kustom, pencarian judul/deskripsi/kategori/tag, filter kategori/status/tanggal/favorit/pin, sorting, dan grid/list.
+- [x] Karya menyimpan tanggal, status, tag, tautan HTTP(S) tervalidasi, serta relasi Studio opsional berdasarkan ID brand/proyek.
+- [x] Gambar, video, audio, PDF, dan TXT disimpan sebagai Blob; preview mengikuti dukungan browser, file dapat diunduh, cover dipilih dari gambar, dan lampiran dapat dihapus.
+- [x] Core memvalidasi referensi lampiran `mediaIds`, mencegah penghapusan media yang masih direferensikan, melindungi penghapusan karya yang masih memiliki media, dan memvalidasi referensi saat restore.
+- [x] Penghapusan proyek Studio ditolak ketika masih ditautkan oleh karya Portofolio.
+- [x] Dashboard utama memakai hitungan nyata karya/kategori/favorit/pin; modul terhubung ke navigasi, quick-add, global search, backup/restore `.akirabackup`, dan precache PWA offline.
+- [x] Validasi file menolak format/signature rusak, SVG aktif, tipe tidak cocok, file kosong, dan lampiran di atas 100 MiB; error kuota tetap dilaporkan.
+- [x] Pengujian Portfolio mencakup CRUD, kategori, query/filter/sort, Blob/media/cover, relasi Studio, pencarian global, persistence, serta backup/restore.
+
+## Modul 10 — AKIRA Studio
 
 - [x] AKIRA Studio memakai store Core `brands`, `brandAssets`, `media`, generic `records`, dan `activity`; tanpa database, object store, atau backup baru.
 - [x] Dashboard Studio merangkum workspace, proyek, tugas aktif/selesai, tenggat, dan aktivitas; empat slot workspace awal disediakan tanpa membuat data brand/statistik fiktif.
@@ -66,7 +78,7 @@
 
 ## Belum selesai
 
-- UI/form domain khusus Portofolio dan Galeri masih memakai CRUD generik.
+- UI/form domain khusus Galeri masih memakai CRUD generik.
 - Global search yang menavigasikan hasil ke layar detail modul generik lain.
 - UI pengaturan folder/media yang lengkap, lokalisasi Inggris, dan konfigurasi dashboard lebih lanjut.
 - Uji install, quota, restart browser, migrasi nyata dari data localStorage, dan service worker pada Chrome/Android.
@@ -76,14 +88,13 @@
 
 1. Uji Core System pada browser HTTPS/localhost nyata, termasuk restore gagal dan migrasi dari profil lama.
 2. Implementasikan Galeri menggunakan API Core.
-3. Implementasikan Portofolio; integrasikan aset/media.
-4. Selesaikan navigasi detail modul generik lain, pengaturan, bahasa, dan aksesibilitas.
-5. Jalankan regression test seluruh modul, install/offline/update PWA, dan uji GitHub Pages pada subpath.
+3. Selesaikan navigasi detail modul generik lain, pengaturan, bahasa, dan aksesibilitas.
+4. Jalankan regression test seluruh modul, install/offline/update PWA, dan uji GitHub Pages pada subpath.
 
 ## Hasil validasi Core System
 
 - Syntax check seluruh JavaScript aplikasi dan test, termasuk `studio.js`: lulus.
-- `npm test`: 21 test lulus, 0 gagal (Core, Vault, Documents, Contacts, Family Tree, Debt, Receivables, Calculator, Notes, Schedule, Studio, dan PWA).
+- `npm test`: 22 test lulus, 0 gagal (Core, Vault, Documents, Contacts, Family Tree, Debt, Receivables, Calculator, Notes, Schedule, Studio, Portfolio, dan PWA).
 - `git diff --check`: lulus.
 - `npm install`: 0 vulnerability dilaporkan.
 - `fake-indexeddb` menguji API IndexedDB tetapi bukan implementasi browser native. Tidak ada Chromium/Firefox di lingkungan ini, sehingga pengujian UI/browser, persistence lintas proses browser, quota native, installability, dan deployment belum dilakukan. Rincian ada di [TESTING.md](./TESTING.md).

@@ -269,6 +269,8 @@
       if (!project) return false;
       const linked = (await records("task")).some(task => task.projectId === projectId);
       if (linked) throw new Error("Proyek masih memiliki tugas. Pindahkan atau hapus tugas terlebih dahulu.");
+      const portfolioLinked = (await core.entities.list("portfolioItems")).some(item => item.projectId === projectId);
+      if (portfolioLinked) throw new Error("Proyek masih ditautkan ke karya Portofolio. Ubah relasi karya terlebih dahulu.");
       return core.records.delete(projectId, MODULE);
     }
 

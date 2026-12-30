@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — Modul 11: Portfolio
+
+- Implementasikan CRUD karya dengan detail, deskripsi, tanggal, status, kategori yang dapat dikelola, tag, favorit/pin, filter, pencarian, sorting, dan tampilan grid/daftar.
+- Tambahkan tautan eksternal HTTP(S) tervalidasi dengan pembukaan aman serta penyalinan URL.
+- Simpan beberapa gambar/video/audio/PDF/TXT sebagai Blob melalui Core media; pratinjau browser, download, pemilihan cover gambar, validasi file, dan penghapusan aman tersedia.
+- Tautkan karya secara opsional ke workspace brand dan proyek Studio memakai ID; cegah penghapusan proyek yang masih direferensikan karya.
+- Hubungkan Portofolio ke dashboard dengan statistik data nyata, navigasi, quick-add, pencarian global, backup/restore `.akirabackup`, serta precache PWA offline.
+- Perluas validasi referensi media Core untuk `portfolioItems.mediaIds`, restore, serta proteksi penghapusan media/karya; tidak mengubah versi database atau membuat sistem backup baru.
+- Tambahkan pengujian untuk CRUD, kategori, filter/sorting, media Blob/cover, relasi Studio, pencarian, persistence, dan backup/restore.
+
 ## Unreleased — Modul 10: AKIRA Studio
 
 - Implementasikan dashboard Studio dengan statistik dari data tersimpan, empat slot workspace awal, ringkasan progres, tugas mendekati tenggat, dan aktivitas nyata.
