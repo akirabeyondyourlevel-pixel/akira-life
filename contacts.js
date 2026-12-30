@@ -44,8 +44,8 @@
   function validateBirthday(value) {
     const birthday = cleanText(value, "Tanggal lahir", 10);
     if (!birthday) return "";
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(birthday) || Number.isNaN(Date.parse(`${birthday}T00:00:00`)) ||
-        new Date(`${birthday}T00:00:00`).toISOString().slice(0, 10) !== birthday) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(birthday) || Number.isNaN(Date.parse(`${birthday}T00:00:00Z`)) ||
+        new Date(`${birthday}T00:00:00Z`).toISOString().slice(0, 10) !== birthday) {
       throw new TypeError("Tanggal lahir tidak valid.");
     }
     return birthday;
