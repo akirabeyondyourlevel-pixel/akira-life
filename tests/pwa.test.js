@@ -43,8 +43,8 @@ test("service worker precaches the subpath shell and falls back to the app offli
   const caches = {
     open: async () => cache,
     match: async key => cacheEntries.get(typeof key === "string" ? key : key.url),
-    keys: async () => ["akira-life-shell-v2", "other-app-cache"],
-    delete: async key => key === "akira-life-shell-v2"
+    keys: async () => ["akira-life-shell-v15", "akira-life-shell-v16", "other-app-cache"],
+    delete: async key => key === "akira-life-shell-v15"
   };
   let offline = false;
   const self = {
@@ -86,6 +86,7 @@ test("service worker precaches the subpath shell and falls back to the app offli
   let activate;
   handlers.activate({ waitUntil: promise => { activate = promise; } });
   await activate;
+  assert.deepEqual(await caches.keys(), ["akira-life-shell-v15", "akira-life-shell-v16", "other-app-cache"]);
   offline = true;
   let navigation;
   handlers.fetch({
