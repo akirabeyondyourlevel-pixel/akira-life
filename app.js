@@ -6,6 +6,7 @@ const MODULES = [
 const LEGACY_KEY = "akira-life-lite-v1";
 const PRIVATE_MODULE = "Data Pribadi";
 const storage = globalThis.AkiraCore;
+const vaultService = globalThis.AkiraVault && storage ? globalThis.AkiraVault.create(storage) : null;
 const blank = () => ({
   records: {},
   settings: { name: "", banner: "default", hidden: [], order: MODULES.map(item => item[0]), dark: false, language: "id" },
@@ -13,6 +14,8 @@ const blank = () => ({
 });
 let db = blank();
 let activeModule = null;
+let vaultRows = [];
+let vaultConfig = null;
 let booting = false;
 let isReady = false;
 
@@ -342,12 +345,313 @@ function showHome() {
   document.querySelectorAll(".nav-item").forEach(button => button.classList.toggle("active", button.dataset.tab === "home"));
 }
 
+async function openVault() {
+  try {
+    if (!await ensureVaultUnlocked()) return;
+    vaultConfig = await vaultService.config();
+    vaultRows = await vaultService.list();
+    activeModule = PRIVATE_MODULE;
+    document.getElementById("main").classList.add("hidden");
+    const view = document.getElementById("view");
+    view.classList.remove("hidden");
+    document.querySelectorAll(".nav-item").forEach(button => button.classList.remove("active"));
+    view.innerHTML = `<div class="view-title"><button class="back" id="backHome">←</button><h1>Personal Vault</h1></div>
+      <div class="vault-toolbar">
+        <input class="searchbox" id="vaultSearch" type="search" placeholder="Cari di Personal Vault..." aria-label="Cari data vault">
+        <button class="secondary" id="vaultFavorites" aria-pressed="false">☆ Favorit</button>
+      </div>
+      <div class="vault-toolbar">
+        <select class="searchbox" id="vaultCategoryFilter" aria-label="Filter kategori">
+          <option value="">Semua kategori</option>${vaultConfig.categories.map(category => `<option value="${esc(category.id)}">${esc(category.name)}</option>`).join("")}
+        </select>
+        <button class="secondary" id="vaultCategories">Kategori & jenis</button>
+      </div>
+      <div class="action-row"><button class="primary" id="addVaultRecord">＋ Tambah data</button><button class="secondary" id="lockVaultView">Kunci Vault</button></div>
+      <div id="vaultRecordsList"></div>`;
+    document.getElementById("backHome").onclick = showHome;
+    document.getElementById("vaultSearch").oninput = drawVaultRows;
+    document.getElementById("vaultCategoryFilter").onchange = drawVaultRows;
+    document.getElementById("vaultFavorites").onclick = event => {
+      const button = event.currentTarget;
+      const enabled = button.getAttribute("aria-pressed") !== "true";
+      button.setAttribute("aria-pressed", String(enabled));
+      button.classList.toggle("selected", enabled);
+      button.textContent = enabled ? "★ Favorit" : "☆ Favorit";
+      drawVaultRows();
+    };
+    document.getElementById("addVaultRecord").onclick = () => void editVaultRecord();
+    document.getElementById("vaultCategories").onclick = () => void manageVaultCategories();
+    document.getElementById("lockVaultView").onclick = () => lockPersonalVault();
+    document.getElementById("vaultRecordsList").onclick = event => {
+      if (!(event.target instanceof Element)) return;
+      const button = event.target.closest("[data-vault-action]");
+      if (!button) return;
+      const { vaultAction: action, recordId } = button.dataset;
+      if (action === "detail") void showVaultDetail(recordId);
+      if (action === "edit") void editVaultRecord(recordId);
+      if (action === "delete") void deleteVaultRecord(recordId);
+      if (action === "favorite") void changeVaultFavorite(recordId);
+      if (action === "copy") void copyVaultRecord(recordId);
+    };
+    drawVaultRows();
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+function drawVaultRows() {
+  const list = document.getElementById("vaultRecordsList");
+  if (!list) return;
+  const query = document.getElementById("vaultSearch").value.trim().toLocaleLowerCase();
+  const categoryId = document.getElementById("vaultCategoryFilter").value;
+  const favoritesOnly = document.getElementById("vaultFavorites").getAttribute("aria-pressed") === "true";
+  const rows = vaultRows.filter(row => {
+    if (favoritesOnly && !row.favorite) return false;
+    if (categoryId && row.categoryId !== categoryId) return false;
+    if (!query) return true;
+    const category = vaultConfig.categories.find(item => item.id === row.categoryId)?.name || "";
+    const type = vaultConfig.types.find(item => item.id === row.typeId)?.name || "";
+    return `${row.title} ${category} ${type} ${Object.values(row.fields || {}).join(" ")}`.toLocaleLowerCase().includes(query);
+  });
+  if (!rows.length) {
+    list.innerHTML = `<div class="card empty">${vaultRows.length ? "Tidak ada data yang cocok." : "Belum ada data. Tambahkan informasi pertama ke Personal Vault."}</div>`;
+    return;
+  }
+  list.innerHTML = rows.map(row => {
+    const category = vaultConfig.categories.find(item => item.id === row.categoryId)?.name || "Lainnya";
+    const type = vaultConfig.types.find(item => item.id === row.typeId)?.name || "Data lama";
+    return `<article class="card vault-record">
+      <button class="vault-record-title" data-vault-action="detail" data-record-id="${esc(row.id)}"><strong>${esc(row.title)}</strong><small>${esc(category)} · ${esc(type)}</small></button>
+      <div class="record-actions">
+        <button class="mini" data-vault-action="favorite" data-record-id="${esc(row.id)}" aria-label="${row.favorite ? "Hapus dari favorit" : "Tambahkan ke favorit"}">${row.favorite ? "★" : "☆"}</button>
+        <button class="mini" data-vault-action="copy" data-record-id="${esc(row.id)}">Salin</button>
+        <button class="mini" data-vault-action="edit" data-record-id="${esc(row.id)}">Edit</button>
+        <button class="mini danger" data-vault-action="delete" data-record-id="${esc(row.id)}">Hapus</button>
+      </div>
+    </article>`;
+  }).join("");
+}
+
+async function refreshVault() {
+  vaultConfig = await vaultService.config();
+  vaultRows = await vaultService.list();
+  const filter = document.getElementById("vaultCategoryFilter");
+  if (filter) {
+    const selected = filter.value;
+    filter.innerHTML = `<option value="">Semua kategori</option>${vaultConfig.categories.map(category => `<option value="${esc(category.id)}">${esc(category.name)}</option>`).join("")}`;
+    if (vaultConfig.categories.some(category => category.id === selected)) filter.value = selected;
+  }
+}
+
+function vaultFieldHtml(field, value = "") {
+  const safeValue = esc(value);
+  const fieldId = `vault-field-${esc(field.key)}`;
+  const label = `<label for="${fieldId}">${esc(field.label)}${field.required ? " *" : ""}</label>`;
+  if (field.type === "textarea") return `<div class="field">${label}<textarea id="${fieldId}" name="${esc(field.key)}" maxlength="20000" ${field.required ? "required" : ""}>${safeValue}</textarea></div>`;
+  return `<div class="field">${label}<input id="${fieldId}" name="${esc(field.key)}" type="${esc(field.type)}" value="${safeValue}" maxlength="20000" ${field.type === "password" ? 'autocomplete="new-password"' : ""} ${field.required ? "required" : ""}></div>`;
+}
+
+async function editVaultRecord(recordId) {
+  try {
+    const old = recordId ? await vaultService.get(recordId) : null;
+    let categoryId = old?.categoryId || vaultConfig.categories[0]?.id;
+    let typeId = old?.typeId || vaultConfig.types.find(type => type.categoryId === categoryId)?.id;
+    let values = { ...(old?.fields || {}) };
+    const renderForm = () => {
+      const types = vaultConfig.types.filter(type => type.categoryId === categoryId);
+      if (!types.some(type => type.id === typeId)) typeId = types[0]?.id;
+      const type = types.find(item => item.id === typeId);
+      document.getElementById("modalTitle").textContent = old ? "Edit data Vault" : "Tambah ke Personal Vault";
+      document.getElementById("modalBody").innerHTML = `<form id="vaultRecordForm">
+        <div class="field"><label for="vaultCategory">Kategori</label><select id="vaultCategory">${vaultConfig.categories.map(item => `<option value="${esc(item.id)}" ${item.id === categoryId ? "selected" : ""}>${esc(item.name)}</option>`).join("")}</select></div>
+        <div class="field"><label for="vaultType">Jenis data</label><select id="vaultType">${types.map(item => `<option value="${esc(item.id)}" ${item.id === typeId ? "selected" : ""}>${esc(item.name)}</option>`).join("")}</select></div>
+        ${type ? type.fields.map(field => vaultFieldHtml(field, values[field.key] || "")).join("") : '<p class="empty">Tambahkan jenis data untuk kategori ini terlebih dahulu.</p>'}
+        <div class="action-row"><button class="primary" type="submit">Simpan data terenkripsi</button><button class="secondary" type="button" id="cancelVaultEdit">Batal</button></div>
+      </form>`;
+      document.getElementById("vaultCategory").onchange = event => {
+        const formData = new FormData(document.getElementById("vaultRecordForm"));
+        values = Object.fromEntries(formData.entries());
+        categoryId = event.target.value;
+        typeId = vaultConfig.types.find(item => item.categoryId === categoryId)?.id;
+        renderForm();
+      };
+      document.getElementById("vaultType").onchange = event => {
+        const formData = new FormData(document.getElementById("vaultRecordForm"));
+        values = Object.fromEntries(formData.entries());
+        typeId = event.target.value;
+        renderForm();
+      };
+      document.getElementById("cancelVaultEdit").onclick = closeModal;
+      document.getElementById("vaultRecordForm").onsubmit = async event => {
+        event.preventDefault();
+        const formData = new FormData(event.currentTarget);
+        const fields = Object.fromEntries(formData.entries());
+        try {
+          await vaultService.save({ id: old?.id, categoryId, typeId, fields, favorite: old?.favorite });
+          await refreshVault();
+          closeModal();
+          drawVaultRows();
+          renderHome();
+          toast("Data Personal Vault tersimpan terenkripsi.");
+        } catch (error) {
+          reportError(error);
+        }
+      };
+    };
+    renderForm();
+    openModal();
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function showVaultDetail(recordId) {
+  try {
+    const record = await vaultService.get(recordId);
+    if (!record) return;
+    const type = vaultConfig.types.find(item => item.id === record.typeId);
+    const description = await vaultService.describe(record);
+    const fields = (type?.fields || []).filter(field => field.key !== "title").map(field => {
+      const value = record.fields?.[field.key] || "";
+      if (!value) return "";
+      const display = field.type === "password" ? "••••••••" : esc(value).replace(/\n/g, "<br>");
+      return `<div class="vault-detail-field"><strong>${esc(field.label)}</strong><div data-secret-key="${field.type === "password" ? esc(field.key) : ""}" data-visible="false">${display}</div>${field.type === "password" ? `<button type="button" class="text-btn" data-vault-reveal>Perlihatkan</button>` : ""}</div>`;
+    }).filter(Boolean).join("");
+    document.getElementById("modalTitle").textContent = record.title;
+    document.getElementById("modalBody").innerHTML = `<p class="muted">${esc(description.category)} · ${esc(description.type)}</p>${fields || '<p class="empty">Tidak ada detail tambahan.</p>'}<div class="action-row"><button class="primary" id="copyVaultDetail">Salin informasi</button><button class="secondary" id="closeVaultDetail">Tutup</button></div>`;
+    document.querySelectorAll("[data-vault-reveal]").forEach(button => {
+      button.onclick = () => {
+        const value = button.previousElementSibling;
+        const visible = value.dataset.visible !== "true";
+        const key = value.dataset.secretKey;
+        value.textContent = visible ? record.fields[key] : "••••••••";
+        value.dataset.visible = String(visible);
+        button.textContent = visible ? "Sembunyikan" : "Perlihatkan";
+      };
+    });
+    document.getElementById("copyVaultDetail").onclick = () => void copyVaultRecord(recordId);
+    document.getElementById("closeVaultDetail").onclick = closeModal;
+    openModal();
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function copyVaultRecord(recordId) {
+  try {
+    const record = await vaultService.get(recordId);
+    if (!record) return;
+    const { category, type } = await vaultService.describe(record);
+    const text = await vaultService.formatForCopy(record, category, type);
+    let clipboardError;
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        toast("Informasi disalin ke clipboard.");
+        return;
+      } catch (error) {
+        clipboardError = error;
+      }
+    }
+    const temporary = document.createElement("textarea");
+    temporary.value = text;
+    temporary.setAttribute("readonly", "");
+    temporary.style.position = "fixed";
+    temporary.style.opacity = "0";
+    document.body.append(temporary);
+    temporary.select();
+    let copied;
+    try {
+      copied = document.execCommand("copy");
+    } finally {
+      temporary.value = "";
+      temporary.remove();
+    }
+    if (!copied) throw clipboardError || new Error("Browser tidak mengizinkan penyalinan ke clipboard.");
+    toast("Informasi disalin ke clipboard.");
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function changeVaultFavorite(recordId) {
+  try {
+    await vaultService.toggleFavorite(recordId);
+    await refreshVault();
+    drawVaultRows();
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function deleteVaultRecord(recordId) {
+  if (!confirm("Hapus informasi ini secara permanen?")) return;
+  try {
+    await vaultService.delete(recordId);
+    await refreshVault();
+    drawVaultRows();
+    renderHome();
+    toast("Informasi Vault dihapus.");
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function manageVaultCategories() {
+  try {
+    vaultConfig = await vaultService.config();
+    document.getElementById("modalTitle").textContent = "Kategori & jenis data";
+    document.getElementById("modalBody").innerHTML = `<div class="vault-config-list">
+      <strong>Kategori</strong><p>${vaultConfig.categories.map(category => esc(category.name)).join(" · ")}</p>
+      <strong>Jenis data</strong><p>${vaultConfig.types.map(type => `${esc(type.name)} (${esc(vaultConfig.categories.find(category => category.id === type.categoryId)?.name || "")})`).join(" · ")}</p>
+    </div>
+    <form id="newVaultCategoryForm"><h3>Kategori baru</h3><div class="field"><label for="newVaultCategory">Nama kategori</label><input id="newVaultCategory" maxlength="60" required></div><button class="secondary" type="submit">Buat kategori</button></form>
+    <form id="newVaultTypeForm"><h3>Jenis data baru</h3>
+      <div class="field"><label for="newVaultTypeCategory">Kategori</label><select id="newVaultTypeCategory">${vaultConfig.categories.map(category => `<option value="${esc(category.id)}">${esc(category.name)}</option>`).join("")}</select></div>
+      <div class="field"><label for="newVaultTypeName">Nama jenis data</label><input id="newVaultTypeName" maxlength="60" required></div>
+      <div class="field"><label for="newVaultTypeFields">Field tambahan</label><textarea id="newVaultTypeFields" placeholder="Contoh: Nomor akun, Nama pemilik, Catatan"></textarea><small class="muted">Pisahkan nama field dengan koma atau baris baru. Nama/judul ditambahkan otomatis.</small></div>
+      <button class="secondary" type="submit">Buat jenis data</button>
+    </form><div class="action-row"><button class="primary" id="closeVaultConfig">Selesai</button></div>`;
+    document.getElementById("newVaultCategoryForm").onsubmit = async event => {
+      event.preventDefault();
+      try {
+        await vaultService.createCategory(document.getElementById("newVaultCategory").value);
+        await refreshVault();
+        toast("Kategori dibuat.");
+        await manageVaultCategories();
+      } catch (error) {
+        reportError(error);
+      }
+    };
+    document.getElementById("newVaultTypeForm").onsubmit = async event => {
+      event.preventDefault();
+      try {
+        const labels = document.getElementById("newVaultTypeFields").value.split(/[,\n]/).map(value => value.trim()).filter(Boolean);
+        await vaultService.createType(
+          document.getElementById("newVaultTypeCategory").value,
+          document.getElementById("newVaultTypeName").value,
+          labels
+        );
+        await refreshVault();
+        toast("Jenis data dibuat.");
+        await manageVaultCategories();
+      } catch (error) {
+        reportError(error);
+      }
+    };
+    document.getElementById("closeVaultConfig").onclick = closeModal;
+    openModal();
+  } catch (error) {
+    reportError(error);
+  }
+}
+
 async function openModule(name) {
   if (!isReady) return;
   try {
     if (name === PRIVATE_MODULE) {
-      if (!await ensureVaultUnlocked()) return;
-      db.records[name] = await storage.records.list(name);
+      await openVault();
+      return;
     }
     activeModule = name;
     document.getElementById("main").classList.add("hidden");
@@ -450,6 +754,7 @@ function openModal() {
 
 function closeModal() {
   document.getElementById("modal").classList.add("hidden");
+  document.getElementById("modalBody").replaceChildren();
 }
 
 document.getElementById("closeModal").onclick = closeModal;
@@ -465,7 +770,12 @@ document.getElementById("quickAdd").onclick = () => {
   document.querySelectorAll("[data-module]").forEach(button => {
     button.onclick = () => {
       closeModal();
-      void editRecord(button.dataset.module);
+      if (button.dataset.module === PRIVATE_MODULE) {
+        void openVault().then(() => {
+          if (activeModule === PRIVATE_MODULE) void editVaultRecord();
+        });
+      }
+      else void editRecord(button.dataset.module);
     };
   });
 };
@@ -558,7 +868,10 @@ function lockPersonalVault(showMessage = true) {
   if (!storage) return;
   storage.vault.lock();
   db.records[PRIVATE_MODULE] = [];
+  vaultRows = [];
+  vaultConfig = null;
   if (activeModule === PRIVATE_MODULE) {
+    closeModal();
     const view = document.getElementById("view");
     view.replaceChildren();
     view.classList.add("hidden");

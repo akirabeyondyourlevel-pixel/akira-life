@@ -30,6 +30,9 @@ Store `records` menyimpan record generik untuk UI yang sudah ada. Store khusus e
 - Kunci pemulihan acak 256-bit membungkus DEK secara terpisah. Hanya wrapped key yang tersimpan di `vaultMeta`; recovery code ditampilkan satu kali dan tidak disimpan.
 - Kata sandi dan recovery code tidak masuk IndexedDB/localStorage. Vault dikunci dan cache record dibersihkan saat tab ditutup/dipindahkan ke BFCache atau lewat tombol Kunci.
 - Kehilangan kata sandi dan recovery code berarti record Vault tidak dapat dipulihkan.
+- `vault.js` menyediakan logika domain/UI tanpa penyimpanan terpisah. Isi data dan konfigurasi kategori/jenis kustom disimpan sebagai record `Data Pribadi` melalui `records.put`; keduanya mendapat envelope AES-GCM yang sama, dan otomatis ikut backup/restore Core.
+- Kategori bawaan: Identitas, NIK, NPWP, Rekening Bank, Kartu, Token Listrik, WiFi, E-money, Cicilan, dan Lainnya. Jenis data menentukan field dan tipe input; jenis kustom menambahkan field teks buatan pengguna.
+- Pembukaan Vault meminta passphrase lokal yang membuka DEK Core, bukan autentikasi server atau biometrik. Recovery key Core tetap tersedia untuk pemulihan akses.
 
 Data modul lain **belum dienkripsi saat tersimpan di perangkat**. Backup penuh dienkripsi, tetapi jangan menganggap semua object store telah dienkripsi at-rest.
 
@@ -49,6 +52,6 @@ Data hanya tersedia dalam browser/profile perangkat tersebut; tidak ada sinkroni
 
 ## PWA dan GitHub Pages
 
-Manifest dan asset memakai URL relatif; service worker hanya mengintersep GET same-origin di scope. Shell cache mencakup `core.js` dan aset lokal, navigasi memakai network-first dengan `index.html` sebagai fallback offline. Cache versi lama dibersihkan hanya jika memakai prefix AKIRA LIFE. IndexedDB tidak dihapus saat service worker diperbarui.
+Manifest dan asset memakai URL relatif; service worker hanya mengintersep GET same-origin di scope. Shell cache mencakup `core.js`, `vault.js`, dan aset lokal, navigasi memakai network-first dengan `index.html` sebagai fallback offline. Cache versi lama dibersihkan hanya jika memakai prefix AKIRA LIFE. IndexedDB tidak dihapus saat service worker diperbarui.
 
 PWA beroperasi pada HTTPS/localhost; installability dan persistence bergantung browser. Service worker maupun IndexedDB tidak dapat bekerja pada akses `file://`.

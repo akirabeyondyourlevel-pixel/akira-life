@@ -12,7 +12,7 @@ node --check sw.js
 
 `fake-indexeddb` adalah dependency dev-only untuk Node; file aplikasi tidak mengimpor library tersebut. Tidak ada backend atau CDN pada test maupun runtime.
 
-## Cakupan otomatis saat tahap Core System
+## Cakupan otomatis
 
 `tests/core.test.js` menguji:
 
@@ -22,11 +22,13 @@ node --check sw.js
 - Backup biner terenkripsi mencakup store, Vault, settings, dan media; restore berhasil, kata sandi salah, ciphertext rusak, struktur invalid, dan kegagalan `put` di dalam transaksi restore tanpa menghapus state sebelumnya.
 - Pembacaan ulang setelah menutup dan membuka koneksi IndexedDB.
 
+`tests/vault.test.js` menguji kategori bawaan, migrasi record Vault lama, kategori/jenis kustom, validasi, tambah/edit/hapus, favorit, pencarian, copy formatting, akses saat terkunci, penyimpanan ciphertext tanpa plaintext, serta backup/restore data Vault.
+
 `tests/pwa.test.js` memeriksa URL manifest/aset pada subpath GitHub Pages dan mensimulasikan install/activate/fallback navigasi service worker.
 
 ## Hasil terakhir
 
-Node.js v24.22.2: **7 test lulus, 0 gagal**; syntax check `core.js`, `app.js`, dan `sw.js` lulus; `git diff --check` lulus. Instalasi dependency dev melaporkan 0 vulnerability.
+Node.js v24.22.2: **8 test lulus, 0 gagal**; syntax check `core.js`, `vault.js`, `app.js`, dan `sw.js` lulus; `git diff --check` lulus. Instalasi dependency dev melaporkan 0 vulnerability.
 
 ## Batas pengujian
 

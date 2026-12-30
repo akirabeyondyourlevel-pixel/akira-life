@@ -40,6 +40,7 @@ Store khusus modul sudah tersedia sebagai struktur/API, tetapi tidak seluruhnya 
 ## Bentuk data penting
 
 - `records` biasa menyimpan `{id,module,title,body,date,amount,status,created,updatedAt,...}`. Untuk module `Data Pribadi`, hanya `{id,module,encrypted,envelopeVersion,envelope,created,updatedAt}` yang tersimpan; title/body/tanggal/nominal berada dalam ciphertext AES-GCM.
+- Record konfigurasi kategori/jenis Vault berada di store `records` yang sama, dengan `module: "Data Pribadi"` dan envelope terenkripsi. Tidak ada store atau database baru.
 - `settings` menyimpan `{key:"app",value:{name,banner,hidden,order,dark,language}}`.
 - `vaultMeta` menyimpan salt, jumlah iterasi PBKDF2, wrapped DEK dengan kata sandi, dan wrapped DEK dengan recovery key.
 - `media` menyimpan `{id,name,mimeType,size,blob,ownerStore,ownerId,albumId,createdAt,updatedAt}`. Blob tetap Blob, tidak dikonversi ke base64.
@@ -58,3 +59,5 @@ File media ditulis sebagai Blob dan dapat dihubungkan ke owner dalam satu transa
 Versi database saat ini `1`; perubahan store berikutnya harus menaikkan `DB_VERSION`, menambah migrasi non-destruktif, dan menguji upgrade dari setiap versi yang didukung. Marker `legacy-local-storage-v1` membuat migrasi `akira-life-lite-v1` idempoten. Salinan localStorage hanya dihapus setelah migrasi dan pembacaan ulang sukses.
 
 Backup menyertakan seluruh store dan Blob. Restore menjalankan `clear` dan `put` untuk semua store dalam satu transaksi readwrite; abort mempertahankan isi sebelumnya. Lihat [RECOVERY_GUIDE.md](./RECOVERY_GUIDE.md).
+
+Personal Vault menggunakan konfigurasi versi 1 berisi kategori bawaan serta kategori/jenis kustom. Definisi field dan data formulir berada di payload terenkripsi record Vault, bukan di store kategori plaintext.

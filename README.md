@@ -1,6 +1,6 @@
 # AKIRA LIFE
 
-AKIRA LIFE adalah aplikasi web pribadi yang berjalan di browser tanpa backend, login, CDN, atau runtime service pihak ketiga. Core System kini memakai IndexedDB, Web Crypto API, dan service worker lokal. **Sebagian besar dari 12 modul masih menggunakan UI CRUD generik dan belum memiliki fungsi khusus.**
+AKIRA LIFE adalah aplikasi web pribadi yang berjalan di browser tanpa backend, login, CDN, atau runtime service pihak ketiga. Core System kini memakai IndexedDB, Web Crypto API, dan service worker lokal. **Personal Vault sudah memiliki UI domain khusus; 11 modul lain masih menggunakan UI CRUD generik.**
 
 ## Core System yang tersedia
 
@@ -10,6 +10,10 @@ AKIRA LIFE adalah aplikasi web pribadi yang berjalan di browser tanpa backend, l
 - Backup mandiri `.akirabackup` terenkripsi, mencakup store, relasi, pengaturan, dan Blob media. Restore divalidasi sebelum perubahan dan memakai satu transaksi IndexedDB.
 - JSON backup versi lama masih dapat diimpor; JSON lama tidak terenkripsi dan tidak mencakup media.
 - Service worker cache shell lokal dan fallback navigasi offline; semua URL aset relatif agar mendukung subpath GitHub Pages.
+
+## Modul 1 — Personal Vault
+
+Vault menyediakan 10 kategori bawaan (Identitas, NIK, NPWP, Rekening Bank, Kartu, Token Listrik, WiFi, E-money, Cicilan, dan Lainnya), kategori/jenis data kustom, form sesuai jenis, tambah/edit/hapus, detail, pencarian, favorit, dan salin informasi. Isi dan konfigurasi Vault dienkripsi melalui Core System di IndexedDB dan ikut dalam backup/restore terenkripsi. Vault dibuka dengan passphrase lokal; kunci pemulihan Core dapat memulihkan akses.
 
 ## Menjalankan aplikasi
 
