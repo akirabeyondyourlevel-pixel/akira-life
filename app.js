@@ -9,6 +9,7 @@ const storage = globalThis.AkiraCore;
 const vaultService = globalThis.AkiraVault && storage ? globalThis.AkiraVault.create(storage) : null;
 const documentsService = globalThis.AkiraDocuments && storage ? globalThis.AkiraDocuments.create(storage) : null;
 const contactsService = globalThis.AkiraContacts && storage ? globalThis.AkiraContacts.create(storage) : null;
+const familyTreeService = globalThis.AkiraFamilyTree && storage ? globalThis.AkiraFamilyTree.create(storage) : null;
 const blank = () => ({
   records: {},
   settings: { name: "", banner: "default", hidden: [], order: MODULES.map(item => item[0]), dark: false, language: "id" },
@@ -32,6 +33,15 @@ let contactSortBy = "name";
 let contactSortDirection = "asc";
 let activeContactUrl = null;
 let contactListUrls = [];
+let familyMembers = [];
+let familyAllMembers = [];
+let familyRelations = [];
+let familyTreeScale = 1;
+let familyTreeLimit = 160;
+let familyTreePhotoUrls = [];
+let activeFamilyPhotoUrl = null;
+let familyTreeFocusId = "";
+let familyTreeQuery = "";
 let booting = false;
 let isReady = false;
 
@@ -356,6 +366,7 @@ function start() {
 
 function showHome() {
   clearContactListUrls();
+  clearFamilyTreePhotoUrls();
   activeModule = null;
   document.getElementById("main").classList.remove("hidden");
   document.getElementById("view").classList.add("hidden");
@@ -366,6 +377,7 @@ async function openVault() {
   try {
     if (!await ensureVaultUnlocked()) return;
     clearContactListUrls();
+    clearFamilyTreePhotoUrls();
     vaultConfig = await vaultService.config();
     vaultRows = await vaultService.list();
     activeModule = PRIVATE_MODULE;
@@ -735,6 +747,7 @@ async function openDocuments(options = {}) {
   try {
     if (!documentsService) throw new Error("Core System dokumen tidak tersedia.");
     clearContactListUrls();
+    clearFamilyTreePhotoUrls();
     await refreshDocuments();
     activeModule = "Dokumen";
     document.getElementById("main").classList.add("hidden");
@@ -1220,6 +1233,7 @@ async function openContacts(options = {}) {
   if (!isReady) return;
   try {
     if (!contactsService) throw new Error("Core System kontak tidak tersedia.");
+    clearFamilyTreePhotoUrls();
     clearContactListUrls();
     await refreshContacts();
     activeModule = "Kontak";
@@ -1569,6 +1583,500 @@ async function manageContactCategories() {
   }
 }
 
+function clearFamilyTreePhotoUrls() {
+  for (const url of familyTreePhotoUrls) URL.revokeObjectURL(url);
+  familyTreePhotoUrls = [];
+}
+
+function familyInitials(name) {
+  return String(name || "?").trim().split(/\s+/).slice(0, 2).map(part => part[0] || "").join("").toLocaleUpperCase();
+}
+
+function familyDateLabel(value) {
+  if (!value) return "";
+  const date = new Date(`${value}T00:00:00`);
+  return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric" }).format(date);
+}
+
+function familyGenderLabel(gender) {
+  return ({ male: "Laki-laki", female: "Perempuan", other: "Lainnya", unspecified: "Tidak disebutkan" })[gender] || "Tidak disebutkan";
+}
+
+function familyParentLabel(member) {
+  return member?.gender === "male" ? "Ayah" : member?.gender === "female" ? "Ibu" : "Orang tua";
+}
+
+async function refreshFamilyTree() {
+  const result = await familyTreeService.list();
+  familyAllMembers = result.members;
+  familyMembers = familyAllMembers;
+  familyRelations = result.relations;
+}
+
+async function familyConnectionRows(memberId) {
+  const connections = await familyTreeService.relationships(memberId);
+  return connections.map(({ person, role }) => ({
+    person,
+    label: role === "parent" ? familyParentLabel(person) :
+      role === "spouse" ? "Suami / istri" :
+      role === "child" ? "Anak" :
+      role === "sibling" ? "Saudara kandung" :
+      role === "grandparent" ? person.gender === "male" ? "Kakek" : person.gender === "female" ? "Nenek" : "Kakek / nenek" :
+      "Cucu"
+  }));
+}
+
+async function openFamilyTree(options = {}) {
+  if (!isReady) return;
+  try {
+    if (!familyTreeService) throw new Error("Core System keluarga tidak tersedia.");
+    clearContactListUrls();
+    clearFamilyTreePhotoUrls();
+    await refreshFamilyTree();
+    familyTreeFocusId = options.memberId || "";
+    familyTreeQuery = "";
+    if (familyTreeFocusId) {
+      familyTreeQuery = familyMembers.find(member => member.id === familyTreeFocusId)?.name || "";
+      familyTreeLimit = Math.max(familyTreeLimit, 160);
+    }
+    activeModule = "Pohon Keluarga";
+    document.getElementById("main").classList.add("hidden");
+    const view = document.getElementById("view");
+    view.classList.remove("hidden");
+    document.querySelectorAll(".nav-item").forEach(button => button.classList.remove("active"));
+    view.innerHTML = `<div class="view-title"><button class="back" id="familyTreeBack" aria-label="Kembali">←</button><h1>Pohon Keluarga</h1></div>
+      <div class="family-tree-toolbar">
+        <input class="searchbox" id="familyTreeSearch" type="search" placeholder="Cari nama, tempat lahir, catatan…" aria-label="Cari anggota keluarga" value="${esc(familyTreeQuery)}">
+        <select class="searchbox" id="familyTreeStatus" aria-label="Filter status"><option value="">Semua status</option><option value="alive">Masih hidup</option><option value="deceased">Telah meninggal</option></select>
+        <select class="searchbox" id="familyTreeGender" aria-label="Filter jenis kelamin"><option value="">Semua jenis kelamin</option><option value="male">Laki-laki</option><option value="female">Perempuan</option><option value="other">Lainnya</option><option value="unspecified">Tidak disebutkan</option></select>
+      </div>
+      <div class="family-tree-toolbar family-tree-actions">
+        <button class="primary" id="addFamilyMember">＋ Tambah anggota</button>
+        <button class="secondary" id="familyTreeZoomOut" aria-label="Perkecil pohon">−</button>
+        <span id="familyTreeZoomLabel" class="muted">${Math.round(familyTreeScale * 100)}%</span>
+        <button class="secondary" id="familyTreeZoomIn" aria-label="Perbesar pohon">＋</button>
+        <button class="secondary" id="familyTreeReset">Reset posisi</button>
+      </div>
+      <div id="familyTreeStatusMessage" class="muted family-tree-status" role="status"></div>
+      <div id="familyTreeCanvas" class="family-tree-viewport" aria-label="Visualisasi pohon keluarga"></div>
+      <div id="familyTreeSearchResults"></div>`;
+    document.getElementById("familyTreeBack").onclick = showHome;
+    document.getElementById("familyTreeSearch").oninput = event => {
+      familyTreeQuery = event.target.value;
+      familyTreeFocusId = "";
+      void drawFamilyTree();
+    };
+    document.getElementById("familyTreeStatus").onchange = () => void drawFamilyTree();
+    document.getElementById("familyTreeGender").onchange = () => void drawFamilyTree();
+    document.getElementById("addFamilyMember").onclick = () => void editFamilyMember();
+    document.getElementById("familyTreeZoomOut").onclick = () => void setFamilyTreeZoom(familyTreeScale - 0.1);
+    document.getElementById("familyTreeZoomIn").onclick = () => void setFamilyTreeZoom(familyTreeScale + 0.1);
+    document.getElementById("familyTreeReset").onclick = async () => {
+      familyTreeScale = 1;
+      familyTreeFocusId = "";
+      document.getElementById("familyTreeZoomLabel").textContent = "100%";
+      await drawFamilyTree({ resetPosition: true });
+      document.getElementById("familyTreeCanvas").scrollTo(0, 0);
+    };
+    view.onclick = event => {
+      if (!(event.target instanceof Element)) return;
+      const action = event.target.closest("[data-family-action]");
+      if (action) {
+        const { familyAction, familyId } = action.dataset;
+        if (familyAction === "add") void editFamilyMember();
+        if (familyAction === "detail") void showFamilyDetail(familyId);
+        if (familyAction === "load-more") {
+          familyTreeLimit += 160;
+          void drawFamilyTree();
+        }
+        return;
+      }
+      const result = event.target.closest("[data-family-member]");
+      if (result) void showFamilyDetail(result.dataset.familyMember);
+    };
+    await drawFamilyTree();
+  } catch (error) {
+    reportError(error);
+    const view = document.getElementById("view");
+    document.getElementById("main").classList.add("hidden");
+    view.classList.remove("hidden");
+    view.innerHTML = `<div class="card error-state"><strong>Pohon keluarga belum dapat dibuka</strong><p>${esc(error?.message || "Terjadi kesalahan saat membaca data keluarga.")}</p><button class="primary" id="retryFamilyTree">Coba lagi</button></div>`;
+    document.getElementById("retryFamilyTree").onclick = () => void openFamilyTree(options);
+  }
+}
+
+async function setFamilyTreeZoom(scale) {
+  const viewport = document.getElementById("familyTreeCanvas");
+  const oldScale = familyTreeScale;
+  const oldLeft = viewport?.scrollLeft || 0;
+  const oldTop = viewport?.scrollTop || 0;
+  familyTreeScale = Math.min(1.7, Math.max(0.5, Math.round(scale * 10) / 10));
+  await drawFamilyTree({ preservePosition: true });
+  const updatedViewport = document.getElementById("familyTreeCanvas");
+  if (viewport && updatedViewport) {
+    updatedViewport.scrollLeft = oldLeft * familyTreeScale / oldScale;
+    updatedViewport.scrollTop = oldTop * familyTreeScale / oldScale;
+  }
+}
+
+async function drawFamilyTree(options = {}) {
+  const viewport = document.getElementById("familyTreeCanvas");
+  if (!viewport) return;
+  clearFamilyTreePhotoUrls();
+  try {
+    await refreshFamilyTree();
+    const query = familyTreeQuery.toLocaleLowerCase();
+    const selectedStatus = document.getElementById("familyTreeStatus").value;
+    const selectedGender = document.getElementById("familyTreeGender").value;
+    familyMembers = familyAllMembers.filter(member =>
+      (!selectedStatus || member.status === selectedStatus) &&
+      (!selectedGender || member.gender === selectedGender)
+    );
+    const status = document.getElementById("familyTreeStatusMessage");
+    const resultBox = document.getElementById("familyTreeSearchResults");
+    const memberIds = new Set(familyMembers.map(member => member.id));
+    const visibleRelations = familyRelations.filter(relation => memberIds.has(relation.fromId) && memberIds.has(relation.toId));
+    if (!familyMembers.length) {
+      const hasAny = familyAllMembers.length > 0;
+      viewport.innerHTML = `<div class="card empty-state"><span class="empty-state-icon">♣</span><strong>${hasAny ? "Tidak ada anggota yang cocok" : "Pohon keluarga masih kosong"}</strong><p>${hasAny ? "Ubah pencarian atau filter untuk melihat anggota keluarga lainnya." : "Mulai dengan menambahkan anggota. Hubungan dan generasi dapat dilengkapi setelahnya."}</p>${hasAny ? "" : '<button class="primary" data-family-action="add">Tambah anggota</button>'}</div>`;
+      resultBox.replaceChildren();
+      status.textContent = "";
+      return;
+    }
+    const layout = familyTreeService.layout(familyAllMembers, familyRelations);
+    const ordered = [...familyMembers].sort((left, right) => {
+      const a = layout.positions.get(left.id);
+      const b = layout.positions.get(right.id);
+      return a.generation - b.generation || a.x - b.x;
+    });
+    const visibleIds = new Set(ordered.slice(0, familyTreeLimit).map(member => member.id));
+    const matchingMembers = familyTreeQuery
+      ? ordered.filter(member => `${member.name} ${member.birthPlace || ""} ${member.notes || ""}`.toLocaleLowerCase().includes(query))
+      : [];
+    const matchIds = matchingMembers.slice(0, 24).map(member => member.id);
+    for (const id of matchIds) visibleIds.add(id);
+    if (familyTreeFocusId && memberIds.has(familyTreeFocusId)) visibleIds.add(familyTreeFocusId);
+    const visibleMembers = ordered.filter(member => visibleIds.has(member.id));
+    const edges = visibleRelations.filter(relation => visibleIds.has(relation.fromId) && visibleIds.has(relation.toId));
+    const edgeSvg = edges.map(relation => {
+      const from = layout.positions.get(relation.fromId);
+      const to = layout.positions.get(relation.toId);
+      if (relation.type === "spouse") {
+        const x1 = from.x + layout.cardWidth / 2;
+        const y1 = from.y + layout.cardHeight / 2;
+        const x2 = to.x + layout.cardWidth / 2;
+        const y2 = to.y + layout.cardHeight / 2;
+        const fromLeft = x1 <= x2;
+        const startX = x1 + (fromLeft ? layout.cardWidth / 2 : -layout.cardWidth / 2);
+        const endX = x2 + (fromLeft ? -layout.cardWidth / 2 : layout.cardWidth / 2);
+        const controlX = (startX + endX) / 2;
+        return `<path class="family-edge family-edge-spouse" d="M ${startX} ${y1} C ${controlX} ${y1}, ${controlX} ${y2}, ${endX} ${y2}"><title>Pasangan</title></path>`;
+      }
+      const x1 = from.x + layout.cardWidth / 2;
+      const y1 = from.y + layout.cardHeight;
+      const x2 = to.x + layout.cardWidth / 2;
+      const y2 = to.y;
+      const middle = y1 + (y2 - y1) / 2;
+      return `<path class="family-edge family-edge-parent" d="M ${x1} ${y1} C ${x1} ${middle}, ${x2} ${middle}, ${x2} ${y2}"><title>Orang tua dan anak</title></path>`;
+    }).join("");
+    const cards = await Promise.all(visibleMembers.map(async member => {
+      const position = layout.positions.get(member.id);
+      let avatar = `<span>${esc(familyInitials(member.name))}</span>`;
+      if (member.photoMediaId) {
+        try {
+          const photo = await familyTreeService.getPhoto(member.id);
+          if (photo) {
+            const url = URL.createObjectURL(photo.blob.type === photo.mimeType ? photo.blob : new Blob([photo.blob], { type: photo.mimeType }));
+            familyTreePhotoUrls.push(url);
+            avatar = `<img src="${url}" alt="" loading="lazy">`;
+          }
+        } catch (error) {
+          console.error("Family member photo could not be displayed", { memberId: member.id, error });
+          avatar = `<span title="${esc(error?.message || "Foto tidak tersedia")}">${esc(familyInitials(member.name))}</span>`;
+        }
+      }
+      return `<button class="family-person-card ${matchIds.includes(member.id) || member.id === familyTreeFocusId ? "family-person-highlight" : ""} ${member.status === "deceased" ? "family-person-deceased" : ""}" data-family-action="detail" data-family-id="${esc(member.id)}" style="left:${position.x}px;top:${position.y}px" title="${esc(member.name)}">
+        <span class="family-person-avatar">${avatar}</span><span class="family-person-text"><strong>${esc(member.name)}</strong><small>${familyGenderLabel(member.gender)}${member.birthDate ? ` · ${familyDateLabel(member.birthDate)}` : ""}</small>${member.status === "deceased" ? '<small class="family-deceased-label">Telah meninggal</small>' : ""}</span>
+      </button>`;
+    }));
+    const zoomLabel = document.getElementById("familyTreeZoomLabel");
+    if (zoomLabel) zoomLabel.textContent = `${Math.round(familyTreeScale * 100)}%`;
+    viewport.innerHTML = `<div class="family-tree-stage" style="width:${Math.ceil(layout.width * familyTreeScale)}px;height:${Math.ceil(layout.height * familyTreeScale)}px">
+      <div class="family-tree-canvas" style="width:${layout.width}px;height:${layout.height}px;transform:scale(${familyTreeScale})">
+        <svg class="family-tree-edges" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}" aria-hidden="true">${edgeSvg}</svg>
+        ${cards.join("")}
+      </div>
+    </div>${ordered.length > visibleIds.size ? `<button class="secondary family-tree-load-more" data-family-action="load-more">Tampilkan lebih banyak anggota (${visibleIds.size} dari ${ordered.length})</button>` : ""}`;
+    viewport.querySelectorAll(".family-person-avatar img").forEach(image => {
+      image.onerror = () => {
+        const fallback = document.createElement("span");
+        fallback.textContent = image.closest(".family-person-card").querySelector(".family-person-text strong").textContent.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("").toLocaleUpperCase();
+        image.replaceWith(fallback);
+      };
+    });
+    status.textContent = `${familyMembers.length} anggota · ${visibleRelations.length} hubungan · ${visibleIds.size} ditampilkan${familyTreeQuery ? ` · ${matchingMembers.length} hasil pencarian` : ""}`;
+    if (familyTreeQuery) {
+      resultBox.innerHTML = matchingMembers.length
+        ? `<div class="family-search-results"><strong>Hasil pencarian</strong>${matchingMembers.slice(0, 20).map(member => `<button class="mini" data-family-member="${esc(member.id)}">${esc(member.name)}${member.birthDate ? ` · ${esc(familyDateLabel(member.birthDate))}` : ""}</button>`).join("")}</div>`
+        : '<p class="empty">Tidak ada anggota yang cocok.</p>';
+    } else resultBox.replaceChildren();
+    const focused = familyTreeFocusId || matchIds[0];
+    if (!options.preservePosition && !options.resetPosition && focused && visibleIds.has(focused)) {
+      const position = layout.positions.get(focused);
+      viewport.scrollLeft = Math.max(0, position.x * familyTreeScale - viewport.clientWidth / 2);
+      viewport.scrollTop = Math.max(0, position.y * familyTreeScale - viewport.clientHeight / 2);
+    }
+    viewport.onpointerdown = event => {
+      if (event.target.closest(".family-person-card")) return;
+      viewport.setPointerCapture(event.pointerId);
+      const startX = event.clientX;
+      const startY = event.clientY;
+      const startLeft = viewport.scrollLeft;
+      const startTop = viewport.scrollTop;
+      const move = pointerEvent => {
+        viewport.scrollLeft = startLeft - (pointerEvent.clientX - startX);
+        viewport.scrollTop = startTop - (pointerEvent.clientY - startY);
+      };
+      const done = () => {
+        viewport.removeEventListener("pointermove", move);
+        viewport.removeEventListener("pointerup", done);
+        viewport.removeEventListener("pointercancel", done);
+        viewport.classList.remove("family-tree-panning");
+      };
+      viewport.classList.add("family-tree-panning");
+      viewport.addEventListener("pointermove", move);
+      viewport.addEventListener("pointerup", done, { once: true });
+      viewport.addEventListener("pointercancel", done, { once: true });
+    };
+  } catch (error) {
+    reportError(error);
+    viewport.innerHTML = `<div class="card error-state"><strong>Pohon keluarga gagal dimuat</strong><p>${esc(error?.message || "Penyimpanan tidak dapat dibaca.")}</p><button class="secondary" id="retryFamilyTreeDraw">Coba lagi</button></div>`;
+    document.getElementById("retryFamilyTreeDraw").onclick = () => void drawFamilyTree();
+  }
+}
+
+async function editFamilyMember(memberId) {
+  try {
+    const old = memberId ? await familyTreeService.get(memberId) : null;
+    if (memberId && !old) throw new Error("Anggota keluarga tidak ditemukan.");
+    if (activeFamilyPhotoUrl) URL.revokeObjectURL(activeFamilyPhotoUrl);
+    activeFamilyPhotoUrl = null;
+    let preview = "";
+    let photoError = "";
+    if (old?.photoMediaId) {
+      try {
+        const photo = await familyTreeService.getPhoto(memberId);
+        if (photo) {
+          activeFamilyPhotoUrl = URL.createObjectURL(photo.blob.type === photo.mimeType ? photo.blob : new Blob([photo.blob], { type: photo.mimeType }));
+          preview = `<img src="${activeFamilyPhotoUrl}" alt="Foto ${esc(old.name)}">`;
+        }
+      } catch (error) {
+        photoError = error?.message || "Foto tidak tersedia.";
+      }
+    }
+    document.getElementById("modalTitle").textContent = old ? "Edit anggota keluarga" : "Tambah anggota keluarga";
+    document.getElementById("modalBody").innerHTML = `<form id="familyMemberForm">
+      <div class="family-photo-editor"><div class="family-member-avatar family-form-avatar" id="familyPhotoPreview">${preview || `<span>${esc(familyInitials(old?.name || "Keluarga"))}</span>`}</div><div class="field"><label for="familyPhoto">Foto profil</label><input id="familyPhoto" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif"><small class="muted">Foto disimpan lokal sebagai Blob. PNG, JPEG, WebP, GIF, BMP, atau AVIF.</small>${photoError ? `<small class="document-upload-errors">${esc(photoError)}</small>` : ""}</div></div>
+      ${old?.photoMediaId ? '<label class="family-remove-photo"><input id="removeFamilyPhoto" type="checkbox"> Hapus foto saat disimpan</label>' : ""}
+      <div class="field"><label for="familyName">Nama lengkap *</label><input id="familyName" maxlength="120" required value="${esc(old?.name || "")}" autocomplete="name"></div>
+      <div class="field"><label for="familyGender">Jenis kelamin</label><select id="familyGender"><option value="unspecified">Tidak disebutkan</option><option value="male">Laki-laki</option><option value="female">Perempuan</option><option value="other">Lainnya</option></select></div>
+      <div class="field"><label for="familyBirthDate">Tanggal lahir</label><input id="familyBirthDate" type="date" value="${esc(old?.birthDate || "")}"></div>
+      <div class="field"><label for="familyDeathDate">Tanggal meninggal (opsional)</label><input id="familyDeathDate" type="date" value="${esc(old?.deathDate || "")}"></div>
+      <div class="field"><label for="familyBirthPlace">Tempat lahir</label><input id="familyBirthPlace" maxlength="160" value="${esc(old?.birthPlace || "")}"></div>
+      <div class="field"><label for="familyStatus">Status hidup</label><select id="familyStatus"><option value="alive">Masih hidup</option><option value="deceased">Telah meninggal</option></select></div>
+      <div class="field"><label for="familyNotes">Catatan</label><textarea id="familyNotes" maxlength="20000">${esc(old?.notes || "")}</textarea></div>
+      <div class="action-row"><button class="primary" type="submit">Simpan anggota</button><button class="secondary" type="button" id="cancelFamilyMember">Batal</button></div>
+    </form>`;
+    document.getElementById("familyGender").value = old?.gender || "unspecified";
+    document.getElementById("familyStatus").value = old?.status || "alive";
+    openModal();
+    document.getElementById("cancelFamilyMember").onclick = closeModal;
+    document.getElementById("familyPhoto").onchange = event => {
+      const file = event.target.files[0];
+      if (!file) return;
+      if (activeFamilyPhotoUrl) URL.revokeObjectURL(activeFamilyPhotoUrl);
+      activeFamilyPhotoUrl = URL.createObjectURL(file);
+      document.getElementById("familyPhotoPreview").innerHTML = `<img src="${activeFamilyPhotoUrl}" alt="Pratinjau foto anggota">`;
+      const removePhoto = document.getElementById("removeFamilyPhoto");
+      if (removePhoto) removePhoto.checked = false;
+    };
+    document.getElementById("familyDeathDate").onchange = event => {
+      if (event.target.value) document.getElementById("familyStatus").value = "deceased";
+    };
+    document.getElementById("familyMemberForm").onsubmit = async event => {
+      event.preventDefault();
+      try {
+        await familyTreeService.save({
+          id: old?.id,
+          name: document.getElementById("familyName").value,
+          gender: document.getElementById("familyGender").value,
+          birthDate: document.getElementById("familyBirthDate").value,
+          deathDate: document.getElementById("familyDeathDate").value,
+          birthPlace: document.getElementById("familyBirthPlace").value,
+          status: document.getElementById("familyStatus").value,
+          notes: document.getElementById("familyNotes").value,
+          photo: document.getElementById("familyPhoto").files[0] || null,
+          removePhoto: document.getElementById("removeFamilyPhoto")?.checked || false
+        });
+        await refreshFamilyTree();
+        closeModal();
+        await drawFamilyTree();
+        renderHome();
+        toast(old ? "Data anggota diperbarui." : "Anggota keluarga ditambahkan.");
+      } catch (error) {
+        reportError(error);
+      }
+    };
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function showFamilyDetail(memberId) {
+  try {
+    const member = await familyTreeService.get(memberId);
+    if (!member) throw new Error("Anggota keluarga tidak ditemukan.");
+    if (activeFamilyPhotoUrl) URL.revokeObjectURL(activeFamilyPhotoUrl);
+    activeFamilyPhotoUrl = null;
+    let photoMarkup = `<span>${esc(familyInitials(member.name))}</span>`;
+    let photoError = "";
+    if (member.photoMediaId) {
+      try {
+        const photo = await familyTreeService.getPhoto(memberId);
+        if (photo) {
+          activeFamilyPhotoUrl = URL.createObjectURL(photo.blob.type === photo.mimeType ? photo.blob : new Blob([photo.blob], { type: photo.mimeType }));
+          photoMarkup = `<img src="${activeFamilyPhotoUrl}" alt="Foto ${esc(member.name)}">`;
+        }
+      } catch (error) {
+        photoError = error?.message || "Foto tidak tersedia.";
+      }
+    }
+    const details = [
+      ["Jenis kelamin", familyGenderLabel(member.gender)],
+      ["Status hidup", member.status === "deceased" ? "Telah meninggal" : "Masih hidup"],
+      ["Tanggal lahir", familyDateLabel(member.birthDate)],
+      ["Tanggal meninggal", familyDateLabel(member.deathDate)],
+      ["Tempat lahir", member.birthPlace],
+      ["ID anggota", member.id],
+      ["Catatan", member.notes]
+    ].filter(([, value]) => value).map(([label, value]) => `<div class="family-detail-row"><small>${esc(label)}</small><p>${esc(value).replace(/\n/g, "<br>")}</p></div>`).join("");
+    const relatives = await familyConnectionRows(memberId);
+    document.getElementById("modalTitle").textContent = member.name;
+    document.getElementById("modalBody").innerHTML = `<div class="family-detail-header"><div class="family-member-avatar family-detail-avatar">${photoMarkup}</div><div><h3>${esc(member.name)}</h3><span class="muted">${member.status === "deceased" ? "Telah meninggal" : "Masih hidup"}${member.birthDate ? ` · Lahir ${esc(familyDateLabel(member.birthDate))}` : ""}</span></div></div>
+      ${photoError ? `<p class="document-upload-errors">${esc(photoError)}</p>` : ""}
+      <div class="family-detail-fields">${details || '<p class="empty">Belum ada detail tambahan.</p>'}</div>
+      <section class="family-detail-relatives"><h3>Hubungan keluarga</h3>${relatives.length ? relatives.map(row => `<button class="family-relative-link" data-family-member="${esc(row.person.id)}"><small>${esc(row.label)}</small><strong>${esc(row.person.name)}</strong></button>`).join("") : '<p class="empty">Hubungan belum ditambahkan.</p>'}</section>
+      <div class="action-row"><button class="primary" id="editFamilyDetail">Edit anggota</button><button class="secondary" id="manageFamilyRelations">Hubungan</button><button class="secondary" id="closeFamilyDetail">Tutup</button></div>
+      <div class="action-row"><button class="secondary danger" id="deleteFamilyDetail">Hapus anggota</button></div>`;
+    const image = document.querySelector("#modalBody .family-detail-avatar img");
+    if (image) image.onerror = () => {
+      image.remove();
+      document.querySelector("#modalBody .family-detail-avatar").textContent = familyInitials(member.name);
+    };
+    document.getElementById("editFamilyDetail").onclick = () => {
+      closeModal();
+      void editFamilyMember(memberId);
+    };
+    document.getElementById("manageFamilyRelations").onclick = () => void manageFamilyRelations(memberId);
+    document.getElementById("closeFamilyDetail").onclick = closeModal;
+    document.getElementById("deleteFamilyDetail").onclick = () => void deleteFamilyMember(memberId);
+    document.getElementById("modalBody").onclick = event => {
+      if (!(event.target instanceof Element)) return;
+      const relative = event.target.closest("[data-family-member]");
+      if (!relative) return;
+      closeModal();
+      void showFamilyDetail(relative.dataset.familyMember);
+    };
+    openModal();
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function manageFamilyRelations(memberId, editRelationId = "") {
+  try {
+    const member = await familyTreeService.get(memberId);
+    if (!member) throw new Error("Anggota keluarga tidak ditemukan.");
+    await refreshFamilyTree();
+    const relatedRows = familyRelations.filter(relation => relation.fromId === memberId || relation.toId === memberId);
+    const people = new Map(familyAllMembers.map(person => [person.id, person]));
+    const relationTitle = relation => relation.type === "spouse"
+      ? "Pasangan"
+      : relation.fromId === memberId ? "Anak" : familyParentLabel(people.get(relation.fromId));
+    const relationTarget = relation => relation.fromId === memberId ? relation.toId : relation.fromId;
+    const rows = relatedRows.map(relation => `<div class="family-relation-row"><div><small>${esc(relationTitle(relation))}</small><strong>${esc(people.get(relationTarget(relation))?.name || "Anggota tidak ditemukan")}</strong></div><span><button class="mini" data-family-relation-edit="${esc(relation.id)}">Edit</button><button class="mini danger" data-family-relation-delete="${esc(relation.id)}">Hapus</button></span></div>`).join("") || '<p class="empty">Belum ada hubungan langsung.</p>';
+    const editing = editRelationId ? relatedRows.find(relation => relation.id === editRelationId) : null;
+    if (editRelationId && !editing) throw new Error("Hubungan keluarga tidak ditemukan.");
+    let kind = editing ? editing.type === "spouse" ? "spouse" : editing.fromId === memberId ? "child" : "parent" : "parent";
+    let relatedId = editing ? relationTarget(editing) : "";
+    const render = () => {
+      const options = familyAllMembers.filter(person => person.id !== memberId)
+        .map(person => `<option value="${esc(person.id)}" ${person.id === relatedId ? "selected" : ""}>${esc(person.name)} · ${esc(familyGenderLabel(person.gender))}</option>`).join("");
+      document.getElementById("modalTitle").textContent = `Hubungan · ${member.name}`;
+      document.getElementById("modalBody").innerHTML = `<div class="family-relation-list">${rows}</div>
+        <form id="familyRelationForm"><h3>${editing ? "Edit hubungan" : "Tambah hubungan"}</h3>
+          <div class="field"><label for="familyRelationKind">Jenis hubungan</label><select id="familyRelationKind"><option value="parent">Ayah / ibu / orang tua dari anggota ini</option><option value="child">Anak dari anggota ini</option><option value="spouse">Suami / istri / pasangan</option></select></div>
+          <div class="field"><label for="familyRelatedMember">Pilih anggota keluarga</label><select id="familyRelatedMember" required><option value="">Pilih anggota</option>${options}</select></div>
+          <div class="action-row"><button class="primary" type="submit">${editing ? "Simpan perubahan" : "Tambahkan hubungan"}</button>${editing ? '<button class="secondary" type="button" id="cancelFamilyRelationEdit">Batal edit</button>' : ""}</div>
+        </form><div class="action-row"><button class="secondary" id="closeFamilyRelations">Selesai</button></div>`;
+      document.getElementById("familyRelationKind").value = kind;
+      document.getElementById("familyRelationKind").onchange = event => { kind = event.target.value; };
+      document.getElementById("familyRelatedMember").onchange = event => { relatedId = event.target.value; };
+      document.getElementById("closeFamilyRelations").onclick = () => void showFamilyDetail(memberId);
+      document.getElementById("cancelFamilyRelationEdit")?.addEventListener("click", () => void manageFamilyRelations(memberId));
+      document.getElementById("familyRelationForm").onsubmit = async event => {
+        event.preventDefault();
+        try {
+          await familyTreeService.saveRelation({ id: editing?.id, memberId, relatedId, kind });
+          await refreshFamilyTree();
+          await drawFamilyTree();
+          toast("Hubungan keluarga tersimpan.");
+          await manageFamilyRelations(memberId);
+        } catch (error) {
+          reportError(error);
+        }
+      };
+      document.getElementById("modalBody").onclick = event => {
+        if (!(event.target instanceof Element)) return;
+        const edit = event.target.closest("[data-family-relation-edit]");
+        const remove = event.target.closest("[data-family-relation-delete]");
+        if (edit) void manageFamilyRelations(memberId, edit.dataset.familyRelationEdit);
+        if (remove) {
+          const relation = relatedRows.find(item => item.id === remove.dataset.familyRelationDelete);
+          if (relation && confirm(`Hapus hubungan dengan ${people.get(relationTarget(relation))?.name || "anggota ini"}?`)) {
+            void familyTreeService.removeRelation(relation.id).then(async () => {
+              await refreshFamilyTree();
+              await drawFamilyTree();
+              await manageFamilyRelations(memberId);
+            }).catch(reportError);
+          }
+        }
+      };
+    };
+    render();
+    openModal();
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function deleteFamilyMember(memberId) {
+  const member = await familyTreeService.get(memberId);
+  if (!member) return;
+  const relationCount = familyRelations.filter(relation => relation.fromId === memberId || relation.toId === memberId).length;
+  if (!confirm(`Hapus ${member.name}${relationCount ? ` dan ${relationCount} hubungan keluarga` : ""}? Foto profil juga akan dihapus.`)) return;
+  try {
+    await familyTreeService.delete(memberId);
+    closeModal();
+    await refreshFamilyTree();
+    await drawFamilyTree();
+    renderHome();
+    toast("Anggota keluarga dan seluruh hubungannya dihapus.");
+  } catch (error) {
+    reportError(error);
+  }
+}
+
 async function openModule(name) {
   if (!isReady) return;
   try {
@@ -1584,7 +2092,12 @@ async function openModule(name) {
       await openContacts();
       return;
     }
+    if (name === "Pohon Keluarga") {
+      await openFamilyTree();
+      return;
+    }
     clearContactListUrls();
+    clearFamilyTreePhotoUrls();
     activeModule = name;
     document.getElementById("main").classList.add("hidden");
     const view = document.getElementById("view");
@@ -1689,6 +2202,8 @@ function closeModal() {
   activeDocumentUrl = null;
   if (activeContactUrl) URL.revokeObjectURL(activeContactUrl);
   activeContactUrl = null;
+  if (activeFamilyPhotoUrl) URL.revokeObjectURL(activeFamilyPhotoUrl);
+  activeFamilyPhotoUrl = null;
   document.getElementById("modal").classList.add("hidden");
   const body = document.getElementById("modalBody");
   body.replaceChildren();
@@ -1719,6 +2234,10 @@ document.getElementById("quickAdd").onclick = () => {
       } else if (button.dataset.module === "Kontak") {
         void openContacts().then(() => {
           if (activeModule === "Kontak") void editContact();
+        });
+      } else if (button.dataset.module === "Pohon Keluarga") {
+        void openFamilyTree().then(() => {
+          if (activeModule === "Pohon Keluarga") void editFamilyMember();
         });
       }
       else void editRecord(button.dataset.module);
@@ -1763,6 +2282,7 @@ document.querySelector('[data-tab="profile"]').onclick = profile;
 
 function profile() {
   clearContactListUrls();
+  clearFamilyTreePhotoUrls();
   document.getElementById("main").classList.add("hidden");
   const view = document.getElementById("view");
   view.classList.remove("hidden");
@@ -1897,6 +2417,7 @@ document.getElementById("restoreFile").onchange = event => void restore(event);
 document.querySelector('[data-tab="activity"]').onclick = () => void openModule("Aktivitas");
 document.querySelector('[data-tab="search"]').onclick = () => {
   clearContactListUrls();
+  clearFamilyTreePhotoUrls();
   document.getElementById("main").classList.add("hidden");
   const view = document.getElementById("view");
   view.classList.remove("hidden");
@@ -1908,6 +2429,8 @@ document.querySelector('[data-tab="search"]').onclick = () => {
     if (result) void openDocuments({ documentId: result.dataset.globalDocument });
     const contact = event.target.closest("[data-global-contact]");
     if (contact) void openContacts({ contactId: contact.dataset.globalContact });
+    const familyMember = event.target.closest("[data-global-family-member]");
+    if (familyMember) void openFamilyTree({ memberId: familyMember.dataset.globalFamilyMember });
   };
   document.getElementById("globalSearch").oninput = async event => {
     const query = event.target.value;
@@ -1922,6 +2445,8 @@ document.querySelector('[data-tab="search"]').onclick = () => {
         ? `<button class="card global-search-document" data-global-document="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Dokumen</small><p class="muted">${esc(item.body || "Buka detail dokumen")}</p></button>`
         : item.store === "contacts"
           ? `<button class="card global-search-document" data-global-contact="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Kontak</small><p class="muted">${esc(item.body || "Buka detail kontak")}</p></button>`
+        : item.store === "familyMembers"
+          ? `<button class="card global-search-document" data-global-family-member="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Pohon Keluarga</small><p class="muted">${esc(item.body || "Buka detail anggota keluarga")}</p></button>`
         : `<article class="card"><strong>${esc(item.title)}</strong><small class="muted"> · ${esc(item.module || item.store)}</small><p class="muted">${esc(item.body || "")}</p></article>`
       ).join("");
     } catch (error) {

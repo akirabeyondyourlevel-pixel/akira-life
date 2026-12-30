@@ -9,6 +9,7 @@ node --check core.js
 node --check vault.js
 node --check documents.js
 node --check contacts.js
+node --check family-tree.js
 node --check app.js
 node --check sw.js
 ```
@@ -31,11 +32,13 @@ node --check sw.js
 
 `tests/contacts.test.js` menguji tambah/edit/hapus, validasi dan duplikat nomor/email, pencarian/filter/sort, kategori, favorit, tautan telepon/WhatsApp/email, foto Blob beserta owner/reference, penghapusan foto, penanganan quota, persistence setelah reopen, serta backup/restore metadata dan isi foto.
 
+`tests/family-tree.test.js` menguji CRUD anggota dan status/tanggal, foto Blob dan penghapusan foto, orang tua/anak/pasangan dua arah, pengeditan/penghapusan relasi, duplikat, self-link, siklus leluhur, larangan pasangan leluhur/keturunan atau saudara, hubungan saudara/kakek-nenek turunan, layout generasi/spouse, penghapusan anggota beserta relasi/media, persistence setelah reopen, pencarian global, dan backup/restore.
+
 `tests/pwa.test.js` memeriksa URL manifest/aset pada subpath GitHub Pages dan mensimulasikan install/activate/fallback navigasi service worker.
 
 ## Hasil terakhir
 
-Node.js v24.22.2: **10 test lulus, 0 gagal** untuk Core, Vault, Documents, Contacts, dan PWA; syntax check seluruh modul serta `git diff --check` lulus. Instalasi dependency dev sebelumnya melaporkan 0 vulnerability.
+Node.js v24.22.2: **11 test lulus, 0 gagal** untuk Core, Vault, Documents, Contacts, Family Tree, dan PWA; syntax check seluruh modul serta `git diff --check` lulus. Instalasi dependency dev sebelumnya melaporkan 0 vulnerability.
 
 ## Batas pengujian
 

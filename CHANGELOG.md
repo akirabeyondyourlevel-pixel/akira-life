@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — Modul 4: Family Tree
+
+- Implementasikan anggota keluarga lokal dengan CRUD, ID unik, jenis kelamin, tanggal/tempat lahir, status hidup/meninggal, catatan, dan foto profil.
+- Foto disimpan sebagai Blob melalui Core media; penggantian, penghapusan foto, serta penghapusan anggota menjaga referensi dan melakukan rollback jika penghapusan gagal.
+- Tambahkan hubungan orang tua/anak dan pasangan berbasis ID, edit/hapus relasi, pencegahan duplikat/siklus leluhur, serta validasi pasangan agar bukan saudara atau leluhur/keturunan.
+- Turunkan hubungan ayah/ibu, saudara, kakek/nenek, dan cucu dari relasi langsung; visualisasi mengelompokkan pasangan pada generasi sama dan menampilkan generasi dari atas ke bawah.
+- Tambahkan visualisasi responsif dengan kartu, garis, pencarian/highlight, filter, zoom, pan, reset posisi, dan pemuatan bertahap.
+- Integrasikan Family Tree dengan dashboard, quick-add, pencarian global, IndexedDB/Core backup/restore, serta precache PWA; tanpa database atau layanan eksternal baru.
+- Tambahkan pengujian CRUD, relasi, foto Blob, layout, penghapusan data terkait, pencarian, serta backup/restore.
+
 ## Unreleased — Modul 3: Contacts
 
 - Implementasikan pengelolaan kontak lokal dengan tambah/detail/edit/hapus, validasi input, pencegahan duplikat nomor telepon/email, dan konfirmasi hapus.
