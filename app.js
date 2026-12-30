@@ -12,6 +12,7 @@ const contactsService = globalThis.AkiraContacts && storage ? globalThis.AkiraCo
 const familyTreeService = globalThis.AkiraFamilyTree && storage ? globalThis.AkiraFamilyTree.create(storage) : null;
 const debtsService = globalThis.AkiraDebts && storage ? globalThis.AkiraDebts.create(storage) : null;
 const receivablesService = globalThis.AkiraReceivables && storage ? globalThis.AkiraReceivables.create(storage) : null;
+const calculatorService = globalThis.AkiraCalculator && storage ? globalThis.AkiraCalculator.create(storage) : null;
 const LEDGER_CONFIGS = {
   debt: { service: debtsService, title: "Utang", personField: "lenderName", dateField: "loanDate", partyLabel: "Pemberi pinjaman", amountLabel: "Jumlah utang awal", startDateLabel: "Tanggal pinjaman", startDateHelp: "Tanggal pinjaman", dashboardId: "debtDashboard", idOption: "debtId" },
   receivable: { service: receivablesService, title: "Piutang", personField: "borrowerName", dateField: "lentDate", partyLabel: "Peminjam", amountLabel: "Nominal awal", startDateLabel: "Tanggal uang dipinjamkan", dashboardId: "receivableDashboard" }
@@ -54,6 +55,10 @@ let familyTreeFocusId = "";
 let familyTreeQuery = "";
 let debtDashboardRevision = 0;
 let receivableDashboardRevision = 0;
+let calculatorTab = "calculator";
+let calculatorExpression = "";
+let calculatorResult = null;
+let calculatorHistoryLimit = 50;
 let booting = false;
 let isReady = false;
 
@@ -2450,6 +2455,303 @@ async function deleteLedger(type, accountId) {
   }
 }
 
+function formatCalculatorNumber(value) {
+  return new Intl.NumberFormat("id-ID", { maximumFractionDigits: 12 }).format(value);
+}
+
+async function copyCalculatorText(text, label = "Hasil") {
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error("Clipboard tidak tersedia di browser ini.");
+    await navigator.clipboard.writeText(String(text));
+    toast(`${label} disalin.`);
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function openCalculator(options = {}) {
+  if (!isReady) return;
+  try {
+    if (!calculatorService) throw new Error("Core System kalkulator tidak tersedia.");
+    clearContactListUrls();
+    clearFamilyTreePhotoUrls();
+    activeModule = "Kalkulator";
+    calculatorTab = ["calculator", "finance", "convert", "history"].includes(options.tab) ? options.tab : "calculator";
+    document.getElementById("main").classList.add("hidden");
+    const view = document.getElementById("view");
+    view.classList.remove("hidden");
+    document.querySelectorAll(".nav-item").forEach(button => button.classList.remove("active"));
+    view.innerHTML = `<div class="view-title"><button class="back" id="calculatorBack">←</button><h1>Kalkulator</h1></div>
+      <div class="calculator-tabs" role="tablist" aria-label="Fitur kalkulator">
+        <button type="button" role="tab" data-calculator-tab="calculator">Kalkulator</button>
+        <button type="button" role="tab" data-calculator-tab="finance">Keuangan</button>
+        <button type="button" role="tab" data-calculator-tab="convert">Konversi</button>
+        <button type="button" role="tab" data-calculator-tab="history">Riwayat</button>
+      </div>
+      <div id="calculatorPanel" aria-live="polite"></div>`;
+    document.getElementById("calculatorBack").onclick = showHome;
+    view.querySelectorAll("[data-calculator-tab]").forEach(button => {
+      button.onclick = () => void renderCalculatorTab(button.dataset.calculatorTab);
+    });
+    await renderCalculatorTab(calculatorTab);
+  } catch (error) {
+    reportError(error);
+    const view = document.getElementById("view");
+    document.getElementById("main").classList.add("hidden");
+    view.classList.remove("hidden");
+    view.innerHTML = `<div class="card error-state"><strong>Kalkulator belum dapat dibuka</strong><p>${esc(error?.message || "Terjadi kesalahan saat membaca riwayat.")}</p><button class="primary" id="retryCalculator">Coba lagi</button></div>`;
+    document.getElementById("retryCalculator").onclick = () => void openCalculator(options);
+  }
+}
+
+async function renderCalculatorTab(tab) {
+  calculatorTab = tab;
+  document.querySelectorAll("[data-calculator-tab]").forEach(button => {
+    const selected = button.dataset.calculatorTab === tab;
+    button.setAttribute("aria-selected", String(selected));
+    button.classList.toggle("active", selected);
+  });
+  const panel = document.getElementById("calculatorPanel");
+  if (!panel) return;
+  if (tab === "calculator") renderBasicCalculator(panel);
+  else if (tab === "finance") renderFinanceCalculator(panel);
+  else if (tab === "convert") renderUnitConverter(panel);
+  else await renderCalculatorHistory(panel);
+}
+
+function renderBasicCalculator(panel) {
+  const keys = [
+    ["AC", "clear"], ["⌫", "backspace"], ["%", "%"], ["÷", "/"],
+    ["7", "7"], ["8", "8"], ["9", "9"], ["×", "*"],
+    ["4", "4"], ["5", "5"], ["6", "6"], ["−", "-"],
+    ["1", "1"], ["2", "2"], ["3", "3"], ["+", "+"],
+    ["(", "("], ["0", "0"], [")", ")"], [".", "."],
+    ["±", "sign"], ["=", "equals"]
+  ];
+  panel.innerHTML = `<section class="calculator-card">
+    <label class="sr-only" for="calculatorExpression">Ekspresi matematika</label>
+    <input class="calculator-display" id="calculatorExpression" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="0" value="${esc(calculatorExpression)}">
+    <div class="calculator-result-row"><output id="calculatorResult">${calculatorResult === null ? "" : formatCalculatorNumber(calculatorResult)}</output><button type="button" class="mini" id="copyCalculatorResult" ${calculatorResult === null ? "disabled" : ""}>Salin hasil</button></div>
+    <p class="calculator-help" id="calculatorMessage">Gunakan +, −, ×, ÷, %, desimal, dan tanda kurung.</p>
+    <div class="calculator-keypad">${keys.map(([label, key]) => `<button type="button" class="calculator-key ${["clear", "backspace", "equals"].includes(key) ? `calculator-key-${key}` : ""}" data-calculator-key="${key}" aria-label="${label === "⌫" ? "Hapus satu karakter" : label}">${label}</button>`).join("")}</div>
+  </section>`;
+  const input = document.getElementById("calculatorExpression");
+  input.oninput = () => {
+    calculatorExpression = input.value;
+    calculatorResult = null;
+    document.getElementById("calculatorResult").textContent = "";
+    document.getElementById("copyCalculatorResult").disabled = true;
+  };
+  input.onkeydown = event => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void calculateExpression();
+    }
+  };
+  panel.querySelector(".calculator-keypad").onclick = event => {
+    const button = event.target.closest("[data-calculator-key]");
+    if (!button) return;
+    const key = button.dataset.calculatorKey;
+    if (key === "clear") {
+      calculatorExpression = "";
+      calculatorResult = null;
+    } else if (key === "backspace") {
+      calculatorExpression = calculatorExpression.slice(0, -1);
+      calculatorResult = null;
+    } else if (key === "equals") {
+      void calculateExpression();
+      return;
+    } else if (key === "sign") {
+      if (calculatorResult !== null) calculatorExpression = String(calculatorResult);
+      if (calculatorExpression.startsWith("-(") && calculatorExpression.endsWith(")")) {
+        calculatorExpression = calculatorExpression.slice(2, -1);
+      } else if (calculatorExpression.startsWith("-")) {
+        calculatorExpression = calculatorExpression.slice(1);
+      } else {
+        calculatorExpression = /[+\-*/()%]/.test(calculatorExpression)
+          ? `-(${calculatorExpression})`
+          : `-${calculatorExpression}`;
+      }
+      calculatorResult = null;
+    } else {
+      if (calculatorResult !== null) {
+        calculatorExpression = /^(?:\d|\.$|\()/.test(key) ? "" : String(calculatorResult);
+      }
+      calculatorExpression += key;
+      calculatorResult = null;
+    }
+    input.value = calculatorExpression;
+    document.getElementById("calculatorResult").textContent = "";
+    document.getElementById("copyCalculatorResult").disabled = true;
+    document.getElementById("calculatorMessage").textContent = "Gunakan +, −, ×, ÷, %, desimal, dan tanda kurung.";
+    input.focus();
+  };
+  document.getElementById("copyCalculatorResult").onclick = () => {
+    if (calculatorResult !== null) void copyCalculatorText(calculatorResult, "Hasil");
+  };
+}
+
+async function calculateExpression() {
+  const input = document.getElementById("calculatorExpression");
+  if (!input) return;
+  calculatorExpression = input.value;
+  try {
+    const result = calculatorService.evaluate(calculatorExpression);
+    calculatorResult = result;
+    document.getElementById("calculatorResult").textContent = formatCalculatorNumber(result);
+    document.getElementById("copyCalculatorResult").disabled = false;
+    document.getElementById("calculatorMessage").textContent = "Perhitungan berhasil.";
+    try {
+      await calculatorService.addHistory({ expression: calculatorExpression, result, type: "expression" });
+    } catch (error) {
+      document.getElementById("calculatorMessage").textContent = `Hasil dihitung, tetapi riwayat gagal disimpan: ${error.message}`;
+      reportError(error);
+    }
+  } catch (error) {
+    calculatorResult = null;
+    document.getElementById("calculatorResult").textContent = "—";
+    document.getElementById("copyCalculatorResult").disabled = true;
+    document.getElementById("calculatorMessage").textContent = error.message;
+  }
+}
+
+const FINANCE_CALCULATIONS = {
+  change: { label: "Persentase kenaikan/penurunan", fields: [["before", "Nilai awal"], ["after", "Nilai akhir"]] },
+  discount: { label: "Diskon harga", fields: [["price", "Harga awal (Rp)"], ["rate", "Diskon (%)"]] },
+  surcharge: { label: "Pajak dan biaya tambahan", fields: [["base", "Harga dasar (Rp)"], ["rate", "Pajak/biaya (%)"]] },
+  profit: { label: "Margin dan markup keuntungan", fields: [["cost", "Modal (Rp)"], ["sale", "Harga jual (Rp)"]] },
+  installment: { label: "Cicilan sederhana", fields: [["principal", "Pokok pinjaman (Rp)"], ["annualRate", "Bunga tahunan (%)"], ["months", "Tenor (bulan)"]] },
+  difference: { label: "Selisih angka", fields: [["first", "Angka pertama"], ["second", "Angka kedua"]] }
+};
+
+function renderFinanceCalculator(panel) {
+  panel.innerHTML = `<section class="calculator-tool card"><div class="field"><label for="financeType">Jenis perhitungan</label><select id="financeType">${Object.entries(FINANCE_CALCULATIONS).map(([key, value]) => `<option value="${key}">${value.label}</option>`).join("")}</select></div><form id="financeForm"><div id="financeFields"></div><button class="primary" type="submit">Hitung</button></form><div id="financeOutput" class="calculator-output" aria-live="polite"></div></section>`;
+  const typeSelect = document.getElementById("financeType");
+  const drawFields = () => {
+    const fields = FINANCE_CALCULATIONS[typeSelect.value].fields;
+    document.getElementById("financeFields").innerHTML = fields.map(([name, label]) => `<div class="field"><label for="finance-${name}">${label}</label><input id="finance-${name}" name="${name}" type="number" step="any" inputmode="decimal" required></div>`).join("");
+    document.getElementById("financeOutput").replaceChildren();
+  };
+  typeSelect.onchange = drawFields;
+  drawFields();
+  document.getElementById("financeForm").onsubmit = async event => {
+    event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    const values = Object.fromEntries(formData.entries());
+    try {
+      const calculation = calculatorService.calculateFinance(typeSelect.value, values);
+      const formatted = formatCalculatorNumber(calculation.result);
+      const resultLabel = typeSelect.value === "change" ? `${formatted}%`
+        : ["discount", "surcharge", "profit", "installment"].includes(typeSelect.value) ? `Rp ${formatted}`
+          : formatted;
+      const output = document.getElementById("financeOutput");
+      output.innerHTML = `<strong>${esc(resultLabel)}</strong><p>${esc(calculation.details)}</p><button type="button" class="mini" id="copyFinanceResult">Salin hasil</button>`;
+      document.getElementById("copyFinanceResult").onclick = () => void copyCalculatorText(resultLabel, "Hasil");
+      await calculatorService.addHistory({ ...calculation, resultLabel, type: `finance-${typeSelect.value}` });
+    } catch (error) {
+      reportError(error);
+      document.getElementById("financeOutput").innerHTML = `<p class="error-state">${esc(error.message)}</p>`;
+    }
+  };
+}
+
+function renderUnitConverter(panel) {
+  const categories = calculatorService.conversionCategories();
+  panel.innerHTML = `<section class="calculator-tool card"><form id="converterForm">
+    <div class="field"><label for="conversionCategory">Kategori satuan</label><select id="conversionCategory">${Object.entries(categories).map(([key, value]) => `<option value="${key}">${esc(value.label)}</option>`).join("")}</select></div>
+    <div class="field"><label for="conversionValue">Nilai</label><input id="conversionValue" type="number" step="any" inputmode="decimal" required></div>
+    <div id="conversionUnits"></div>
+    <button class="primary" type="submit">Konversi</button>
+    </form><div id="conversionOutput" class="calculator-output" aria-live="polite"></div></section>`;
+  const categorySelect = document.getElementById("conversionCategory");
+  const drawUnits = () => {
+    const category = categorySelect.value;
+    const unitList = categories[category].units;
+    const controls = category === "currency"
+      ? `<div class="field"><label for="currencyFrom">Mata uang asal (kode/nama)</label><input id="currencyFrom" maxlength="20" required placeholder="IDR"></div>
+        <div class="field"><label for="currencyTo">Mata uang tujuan (kode/nama)</label><input id="currencyTo" maxlength="20" required placeholder="USD"></div>
+        <div class="field"><label for="currencyRate">Kurs manual (1 satuan asal = berapa satuan tujuan)</label><input id="currencyRate" type="number" min="0.0000000001" step="any" inputmode="decimal" required></div>`
+      : `<div class="converter-unit-row">
+          <div class="field"><label for="conversionFrom">Dari</label><select id="conversionFrom">${Object.entries(unitList).map(([key, label]) => `<option value="${esc(key)}">${esc(label)} (${esc(key)})</option>`).join("")}</select></div>
+          <div class="field"><label for="conversionTo">Ke</label><select id="conversionTo">${Object.entries(unitList).map(([key, label]) => `<option value="${esc(key)}">${esc(label)} (${esc(key)})</option>`).join("")}</select></div>
+        </div>`;
+    document.getElementById("conversionUnits").innerHTML = controls;
+    document.getElementById("conversionOutput").replaceChildren();
+  };
+  categorySelect.onchange = drawUnits;
+  drawUnits();
+  document.getElementById("converterForm").onsubmit = async event => {
+    event.preventDefault();
+    const category = categorySelect.value;
+    const input = { category, value: document.getElementById("conversionValue").value };
+    if (category === "currency") {
+      input.fromCurrency = document.getElementById("currencyFrom").value;
+      input.toCurrency = document.getElementById("currencyTo").value;
+      input.rate = document.getElementById("currencyRate").value;
+    } else {
+      input.from = document.getElementById("conversionFrom").value;
+      input.to = document.getElementById("conversionTo").value;
+    }
+    try {
+      const converted = calculatorService.convert(input);
+      const formatted = `${formatCalculatorNumber(converted.value)} ${converted.toLabel}`;
+      const output = document.getElementById("conversionOutput");
+      output.innerHTML = `<strong>${esc(formatted)}</strong><p>${esc(converted.explanation)}</p><button type="button" class="mini" id="copyConversionResult">Salin hasil</button>`;
+      document.getElementById("copyConversionResult").onclick = () => void copyCalculatorText(formatted, "Hasil konversi");
+      await calculatorService.addHistory({ expression: converted.expression, result: converted.value, resultLabel: formatted, details: converted.explanation, type: `conversion-${category}` });
+    } catch (error) {
+      reportError(error);
+      document.getElementById("conversionOutput").innerHTML = `<p class="error-state">${esc(error.message)}</p>`;
+    }
+  };
+}
+
+async function renderCalculatorHistory(panel) {
+  try {
+    const rows = await calculatorService.history();
+    const visible = rows.slice(0, calculatorHistoryLimit);
+    panel.innerHTML = `<section class="calculator-history">
+      <div class="section-head"><h2>Riwayat perhitungan (${rows.length})</h2><button type="button" class="secondary danger" id="clearCalculatorHistory" ${rows.length ? "" : "disabled"}>Hapus semua</button></div>
+      ${visible.length ? visible.map(row => `<article class="card calculator-history-item"><div><strong>${esc(row.expression)}</strong><small>${esc(new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short" }).format(new Date(row.createdAt)))}</small>${row.details ? `<p>${esc(row.details)}</p>` : ""}<b>${esc(row.resultLabel || formatCalculatorNumber(row.result))}</b></div><div class="calculator-history-actions"><button type="button" class="mini" data-calculator-copy="${esc(row.resultLabel || row.result)}">Salin</button><button type="button" class="mini danger" data-calculator-delete="${esc(row.id)}">Hapus</button></div></article>`).join("") : '<div class="card empty-state"><span class="empty-state-icon">⌗</span><strong>Belum ada riwayat</strong><p>Hasil kalkulator, kalkulasi keuangan, dan konversi akan tersimpan di perangkat ini.</p></div>'}
+      ${rows.length > visible.length ? '<button type="button" class="secondary calculator-load-more" id="loadMoreCalculatorHistory">Tampilkan 50 lainnya</button>' : ""}
+    </section>`;
+    document.getElementById("clearCalculatorHistory").onclick = async () => {
+      if (!confirm(`Hapus seluruh ${rows.length} riwayat kalkulasi?`)) return;
+      try {
+        await calculatorService.clearHistory();
+        calculatorHistoryLimit = 50;
+        await renderCalculatorHistory(panel);
+        toast("Seluruh riwayat kalkulator dihapus.");
+      } catch (error) {
+        reportError(error);
+      }
+    };
+    document.getElementById("loadMoreCalculatorHistory")?.addEventListener("click", () => {
+      calculatorHistoryLimit += 50;
+      void renderCalculatorHistory(panel);
+    });
+    panel.querySelectorAll("[data-calculator-copy]").forEach(button => {
+      button.onclick = () => void copyCalculatorText(button.dataset.calculatorCopy, "Hasil");
+    });
+    panel.querySelectorAll("[data-calculator-delete]").forEach(button => {
+      button.onclick = async () => {
+        if (!confirm("Hapus riwayat perhitungan ini?")) return;
+        try {
+          await calculatorService.deleteHistory(button.dataset.calculatorDelete);
+          await renderCalculatorHistory(panel);
+          toast("Riwayat perhitungan dihapus.");
+        } catch (error) {
+          reportError(error);
+        }
+      };
+    });
+  } catch (error) {
+    reportError(error);
+    panel.innerHTML = `<div class="card error-state"><strong>Riwayat tidak dapat dimuat</strong><p>${esc(error.message)}</p><button type="button" class="secondary" id="retryCalculatorHistory">Coba lagi</button></div>`;
+    document.getElementById("retryCalculatorHistory").onclick = () => void renderCalculatorHistory(panel);
+  }
+}
+
 async function openModule(name) {
   if (!isReady) return;
   try {
@@ -2475,6 +2777,10 @@ async function openModule(name) {
     }
     if (name === "Piutang") {
       await openReceivables();
+      return;
+    }
+    if (name === "Kalkulator") {
+      await openCalculator();
       return;
     }
     clearContactListUrls();
@@ -2627,6 +2933,10 @@ document.getElementById("quickAdd").onclick = () => {
       } else if (button.dataset.module === "Piutang") {
         void openReceivables().then(() => {
           if (activeModule === "Piutang") void editReceivable();
+        });
+      } else if (button.dataset.module === "Kalkulator") {
+        void openCalculator().then(() => {
+          if (activeModule === "Kalkulator") document.getElementById("calculatorExpression")?.focus();
         });
       }
       else void editRecord(button.dataset.module);
@@ -2824,6 +3134,8 @@ document.querySelector('[data-tab="search"]').onclick = () => {
     if (debt) void openDebts({ debtId: debt.dataset.globalDebt });
     const receivable = event.target.closest("[data-global-receivable]");
     if (receivable) void openReceivables({ receivableId: receivable.dataset.globalReceivable });
+    const calculation = event.target.closest("[data-global-calculation]");
+    if (calculation) void openCalculator({ tab: "history" });
   };
   document.getElementById("globalSearch").oninput = async event => {
     const query = event.target.value;
@@ -2844,6 +3156,8 @@ document.querySelector('[data-tab="search"]').onclick = () => {
           ? `<button class="card global-search-document" data-global-debt="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Utang</small><p class="muted">${esc(item.body || "Buka detail utang")}</p></button>`
         : item.store === "receivables"
           ? `<button class="card global-search-document" data-global-receivable="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Piutang</small><p class="muted">${esc(item.body || "Buka detail piutang")}</p></button>`
+        : item.store === "calculations"
+          ? `<button class="card global-search-document" data-global-calculation="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Kalkulator</small><p class="muted">${esc(item.body || "Buka riwayat kalkulator")}</p></button>`
         : item.store === "payments"
           ? ""
         : `<article class="card"><strong>${esc(item.title)}</strong><small class="muted"> · ${esc(item.module || item.store)}</small><p class="muted">${esc(item.body || "")}</p></article>`

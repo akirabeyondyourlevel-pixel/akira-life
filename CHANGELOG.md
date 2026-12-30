@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — Modul 7: Calculator
+
+- Tambahkan kalkulator ekspresi dengan parser recursive-descent aman, presedensi aritmetika, kurung, persentase postfix, tanda unary, desimal, dan penolakan input tidak valid/pembagian nol tanpa `eval()`/`Function()`.
+- Tambahkan alat keuangan untuk perubahan persentase, diskon, pajak/biaya, margin/markup, cicilan bunga sederhana, dan selisih angka.
+- Tambahkan konversi panjang, berat, suhu, luas, volume, waktu, kecepatan, data SI/IEC, serta kurs mata uang manual dengan pembulatan dan keterangan satuan.
+- Simpan ekspresi/hasil/waktu di Core IndexedDB `calculations`; tampilkan riwayat, salin hasil, hapus item atau semua dengan konfirmasi, dan sertakan data dalam backup/restore.
+- Integrasikan tab Calculator/Keuangan/Konversi/Riwayat, quick-add, pencarian, Cream Minimal mobile-first, dan precache PWA.
+- Tambahkan pengujian parser, kalkulasi, seluruh kategori konversi, riwayat, persistence, backup/restore, serta larangan dynamic code execution.
+
 ## Unreleased — Modul 6: Receivables
 
 - Tambahkan pengelolaan piutang lokal untuk peminjam, nominal, tanggal dipinjamkan/jatuh tempo, keterangan, dan catatan dengan CRUD serta validasi.

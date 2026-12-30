@@ -1,6 +1,6 @@
 # AKIRA LIFE — Progres Pengembangan
 
-## Status saat ini: Modul 6 — Receivables
+## Status saat ini: Modul 7 — Calculator
 
 - [x] Branch kerja `akira-life-development`; checkpoint awal dan tahap persiapan tetap tersedia.
 - [x] IndexedDB berversi, object store modul, indeks, transaksi, migrasi localStorage satu kali.
@@ -35,13 +35,18 @@
 - [x] Receivables mendukung CRUD, validasi, pembayaran sebagian/penuh, saldo/status dari transaksi, penolakan pembayaran berlebih, serta antrean transaksi bersamaan.
 - [x] Dashboard Piutang menampilkan nominal awal, penerimaan, sisa, piutang aktif, pengingat jatuh tempo, dan pembayaran terbaru; daftar mendukung pencarian, filter status, serta pengurutan.
 - [x] Receivables terintegrasi dengan dashboard, quick-add, pencarian global, backup/restore Core, dan precache service worker.
-- [x] Suite Core, Vault, Documents, Contacts, Family Tree, Debt, Receivables, PWA, dan regresi otomatis Node/fake-indexeddb lulus.
+- [x] Calculator memakai Core store `calculations` untuk riwayat ekspresi, hasil, metadata, serta backup/restore; tanpa database baru.
+- [x] Parser ekspresi aman mendukung prioritas operasi, kurung, persentase postfix, desimal, bilangan negatif, backspace/reset, dan menolak pembagian nol/input tidak valid.
+- [x] Kalkulasi kenaikan/penurunan, diskon, pajak/biaya, margin/markup, cicilan bunga sederhana, dan selisih angka.
+- [x] Konversi panjang, berat, suhu, luas, volume, waktu, kecepatan, data digital SI/IEC, dan mata uang dengan kurs manual; hasil dibulatkan dan satuan dijelaskan.
+- [x] Calculator terintegrasi ke navigasi, quick-add, pencarian riwayat, tab mobile, precache PWA; salin/hapus riwayat dan konfirmasi hapus tersedia.
+- [x] Suite Core, Vault, Documents, Contacts, Family Tree, Debt, Receivables, Calculator, PWA, dan regresi otomatis Node/fake-indexeddb lulus.
 - [x] Dokumentasi arsitektur, skema, testing, recovery, progres, dan changelog diperbarui.
 - [ ] Verifikasi pada browser native dan deployment GitHub Pages.
 
 ## Belum selesai
 
-- UI/form domain khusus 6 modul lain; modul-modul tersebut masih memakai CRUD generik.
+- UI/form domain khusus 5 modul lain; modul-modul tersebut masih memakai CRUD generik.
 - Global search yang menavigasikan hasil ke layar detail modul generik lain.
 - UI pengaturan folder/media yang lengkap, lokalisasi Inggris, dan konfigurasi dashboard lebih lanjut.
 - Uji install, quota, restart browser, migrasi nyata dari data localStorage, dan service worker pada Chrome/Android.
@@ -50,15 +55,15 @@
 ## Urutan tahap lanjutan
 
 1. Uji Core System pada browser HTTPS/localhost nyata, termasuk restore gagal dan migrasi dari profil lama.
-2. Implementasikan Galeri, Kalkulator, Catatan, serta Jadwal menggunakan API Core.
+2. Implementasikan Galeri, Catatan, serta Jadwal menggunakan API Core.
 3. Implementasikan AKIRA Studio dan Portofolio; integrasikan aset/media.
 4. Selesaikan navigasi detail modul generik lain, pengaturan, bahasa, dan aksesibilitas.
 5. Jalankan regression test seluruh modul, install/offline/update PWA, dan uji GitHub Pages pada subpath.
 
 ## Hasil validasi Core System
 
-- `node --check` untuk seluruh skrip aplikasi termasuk `debts.js` dan `receivables.js`: lulus.
-- `npm test`: 13 lulus, 0 gagal (Core, Vault, Documents, Contacts, Family Tree, Debt, Receivables, dan PWA).
+- `node --check` untuk seluruh skrip aplikasi termasuk `debts.js`, `receivables.js`, dan `calculator.js`: lulus.
+- `npm test`: 18 lulus, 0 gagal (Core, Vault, Documents, Contacts, Family Tree, Debt, Receivables, Calculator, dan PWA).
 - `git diff --check`: lulus.
 - `npm install`: 0 vulnerability dilaporkan.
 - `fake-indexeddb` menguji API IndexedDB tetapi bukan implementasi browser native. Tidak ada Chromium/Firefox di lingkungan ini, sehingga pengujian UI/browser, persistence lintas proses browser, quota native, installability, dan deployment belum dilakukan. Rincian ada di [TESTING.md](./TESTING.md).
@@ -88,3 +93,10 @@
 - Tes mencakup CRUD, validasi nominal/tanggal, pembayaran sebagian/penuh dan bersamaan melalui dua service, batas saldo/status, jatuh tempo, pencarian/filter/sort, relasi ID, persistence, serta backup/restore riwayat.
 - Suite regresi `npm test`: 13 lulus, 0 gagal; syntax check seluruh skrip dan `git diff --check`: lulus.
 - Uji UI/browser native tetap belum dilakukan; lihat batasan pada [TESTING.md](./TESTING.md).
+
+## Validasi Modul 7 — Calculator
+
+- `node --test tests/calculator.test.js`: 5 test lulus, 0 gagal.
+- Tes meliputi parser aman, prioritas/kurung/persentase/angka negatif, pembagian nol dan input rusak, semua kalkulasi keuangan, seluruh 9 kategori konversi, validasi suhu/kurs, pembulatan, riwayat, persistence, pencarian, serta backup/restore.
+- Suite regresi `npm test`: 18 lulus, 0 gagal; syntax check seluruh skrip dan `git diff --check`: lulus.
+- Parser tidak menggunakan `eval()` atau `Function()`; UI/browser native tetap belum diuji.
