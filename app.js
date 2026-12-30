@@ -8,6 +8,7 @@ const PRIVATE_MODULE = "Data Pribadi";
 const storage = globalThis.AkiraCore;
 const vaultService = globalThis.AkiraVault && storage ? globalThis.AkiraVault.create(storage) : null;
 const documentsService = globalThis.AkiraDocuments && storage ? globalThis.AkiraDocuments.create(storage) : null;
+const contactsService = globalThis.AkiraContacts && storage ? globalThis.AkiraContacts.create(storage) : null;
 const blank = () => ({
   records: {},
   settings: { name: "", banner: "default", hidden: [], order: MODULES.map(item => item[0]), dark: false, language: "id" },
@@ -24,6 +25,13 @@ let documentViewMode = "list";
 let documentSortBy = "uploadedAt";
 let documentSortDirection = "desc";
 let activeDocumentUrl = null;
+let contactRows = [];
+let contactCategories = [];
+let contactViewMode = "grid";
+let contactSortBy = "name";
+let contactSortDirection = "asc";
+let activeContactUrl = null;
+let contactListUrls = [];
 let booting = false;
 let isReady = false;
 
@@ -347,6 +355,7 @@ function start() {
 }
 
 function showHome() {
+  clearContactListUrls();
   activeModule = null;
   document.getElementById("main").classList.remove("hidden");
   document.getElementById("view").classList.add("hidden");
@@ -356,6 +365,7 @@ function showHome() {
 async function openVault() {
   try {
     if (!await ensureVaultUnlocked()) return;
+    clearContactListUrls();
     vaultConfig = await vaultService.config();
     vaultRows = await vaultService.list();
     activeModule = PRIVATE_MODULE;
@@ -724,6 +734,7 @@ async function openDocuments(options = {}) {
   if (!isReady) return;
   try {
     if (!documentsService) throw new Error("Core System dokumen tidak tersedia.");
+    clearContactListUrls();
     await refreshDocuments();
     activeModule = "Dokumen";
     document.getElementById("main").classList.add("hidden");
@@ -1177,6 +1188,387 @@ async function manageDocumentMetadata(section = "folders") {
   }
 }
 
+function clearContactListUrls() {
+  for (const url of contactListUrls) URL.revokeObjectURL(url);
+  contactListUrls = [];
+}
+
+async function refreshContacts() {
+  [contactCategories, contactRows] = await Promise.all([
+    contactsService.categories(),
+    contactsService.list({ sortBy: contactSortBy, direction: contactSortDirection })
+  ]);
+  const categoryFilter = document.getElementById("contactsCategoryFilter");
+  if (categoryFilter) {
+    const selected = categoryFilter.value;
+    categoryFilter.innerHTML = `<option value="">Semua kategori</option>${contactCategories.map(category => `<option value="${esc(category.id)}">${esc(category.name)}</option>`).join("")}`;
+    if (contactCategories.some(category => category.id === selected)) categoryFilter.value = selected;
+  }
+}
+
+function contactCategoryOptions(selected = "", allLabel = "Tanpa kategori") {
+  return `<option value="">${esc(allLabel)}</option>${contactCategories.map(category =>
+    `<option value="${esc(category.id)}" ${category.id === selected ? "selected" : ""}>${esc(category.name)}</option>`
+  ).join("")}`;
+}
+
+function contactInitials(name) {
+  return String(name || "?").trim().split(/\s+/).slice(0, 2).map(part => part[0] || "").join("").toLocaleUpperCase();
+}
+
+async function openContacts(options = {}) {
+  if (!isReady) return;
+  try {
+    if (!contactsService) throw new Error("Core System kontak tidak tersedia.");
+    clearContactListUrls();
+    await refreshContacts();
+    activeModule = "Kontak";
+    document.getElementById("main").classList.add("hidden");
+    const view = document.getElementById("view");
+    view.classList.remove("hidden");
+    document.querySelectorAll(".nav-item").forEach(button => button.classList.remove("active"));
+    view.innerHTML = `<div class="view-title"><button class="back" id="contactsBack">←</button><h1>Kontak</h1></div>
+      <div class="contacts-toolbar">
+        <input class="searchbox" id="contactsSearch" type="search" placeholder="Cari nama, telepon, email…" aria-label="Cari kontak">
+        <select class="searchbox" id="contactsCategoryFilter" aria-label="Filter kategori"><option value="">Semua kategori</option>${contactCategories.map(category => `<option value="${esc(category.id)}">${esc(category.name)}</option>`).join("")}</select>
+        <button class="secondary" id="contactsFavorites" aria-pressed="false">☆ Favorit</button>
+      </div>
+      <div class="contacts-toolbar contact-sort-toolbar">
+        <label class="sort-control">Urutkan<select class="searchbox" id="contactsSort"><option value="name">Nama</option><option value="createdAt">Tanggal ditambahkan</option></select></label>
+        <button class="secondary" id="contactsDirection" aria-label="Urutan menaik">↑</button>
+        <div class="view-toggle" aria-label="Tampilan kontak"><button class="mini ${contactViewMode === "grid" ? "selected" : ""}" data-contact-view="grid" aria-pressed="${contactViewMode === "grid"}">▦ Grid</button><button class="mini ${contactViewMode === "list" ? "selected" : ""}" data-contact-view="list" aria-pressed="${contactViewMode === "list"}">☷ List</button></div>
+      </div>
+      <div class="action-row contacts-main-actions"><button class="primary" id="addContact">＋ Tambah kontak</button><button class="secondary" id="manageContactCategories">Kategori</button></div>
+      <div id="contactsList" aria-live="polite"></div>`;
+    document.getElementById("contactsBack").onclick = showHome;
+    document.getElementById("contactsSearch").oninput = () => void drawContacts();
+    document.getElementById("contactsCategoryFilter").onchange = () => void drawContacts();
+    document.getElementById("contactsFavorites").onclick = event => {
+      const button = event.currentTarget;
+      const selected = button.getAttribute("aria-pressed") !== "true";
+      button.setAttribute("aria-pressed", String(selected));
+      button.classList.toggle("selected", selected);
+      button.textContent = selected ? "★ Favorit" : "☆ Favorit";
+      void drawContacts();
+    };
+    document.getElementById("contactsSort").value = contactSortBy;
+    document.getElementById("contactsSort").onchange = event => {
+      contactSortBy = event.target.value;
+      void drawContacts();
+    };
+    document.getElementById("contactsDirection").textContent = contactSortDirection === "asc" ? "↑" : "↓";
+    document.getElementById("contactsDirection").onclick = event => {
+      contactSortDirection = contactSortDirection === "asc" ? "desc" : "asc";
+      event.currentTarget.textContent = contactSortDirection === "asc" ? "↑" : "↓";
+      void drawContacts();
+    };
+    view.querySelectorAll("[data-contact-view]").forEach(button => {
+      button.onclick = () => {
+        contactViewMode = button.dataset.contactView;
+        view.querySelectorAll("[data-contact-view]").forEach(item => {
+          const selected = item.dataset.contactView === contactViewMode;
+          item.classList.toggle("selected", selected);
+          item.setAttribute("aria-pressed", String(selected));
+        });
+        void drawContacts();
+      };
+    });
+    document.getElementById("addContact").onclick = () => void editContact();
+    document.getElementById("manageContactCategories").onclick = () => void manageContactCategories();
+    document.getElementById("contactsList").onclick = event => {
+      if (!(event.target instanceof Element)) return;
+      const button = event.target.closest("[data-contact-action]");
+      if (!button) return;
+      const { contactAction: action, contactId } = button.dataset;
+      if (action === "add") void editContact();
+      if (action === "detail") void showContactDetail(contactId);
+      if (action === "edit") void editContact(contactId);
+      if (action === "delete") void deleteContact(contactId);
+      if (action === "favorite") void toggleContactFavorite(contactId);
+    };
+    await drawContacts();
+    if (options.contactId) await showContactDetail(options.contactId);
+  } catch (error) {
+    reportError(error);
+    document.getElementById("main").classList.add("hidden");
+    const view = document.getElementById("view");
+    view.classList.remove("hidden");
+    view.innerHTML = `<div class="card error-state"><strong>Kontak belum dapat dibuka</strong><p>${esc(error?.message || "Terjadi kesalahan saat membaca kontak.")}</p><button class="primary" id="retryContacts">Coba lagi</button></div>`;
+    document.getElementById("retryContacts").onclick = () => void openContacts(options);
+  }
+}
+
+async function drawContacts() {
+  const list = document.getElementById("contactsList");
+  if (!list) return;
+  clearContactListUrls();
+  try {
+    const rows = await contactsService.list({
+      query: document.getElementById("contactsSearch").value,
+      categoryId: document.getElementById("contactsCategoryFilter").value,
+      favoritesOnly: document.getElementById("contactsFavorites").getAttribute("aria-pressed") === "true",
+      sortBy: contactSortBy,
+      direction: contactSortDirection
+    });
+    contactRows = rows;
+    if (!rows.length) {
+      const anyContacts = (await contactsService.list()).length > 0;
+      list.innerHTML = `<div class="card empty-state"><span class="empty-state-icon">♧</span><strong>${anyContacts ? "Tidak ada kontak yang cocok" : "Belum ada kontak"}</strong><p>${anyContacts ? "Ubah kata pencarian atau filter kategori/favorit." : "Tambahkan kontak pertama untuk mulai mengelola relasi dan informasi penting."}</p>${anyContacts ? "" : '<button class="primary" data-contact-action="add">Tambah kontak</button>'}</div>`;
+      return;
+    }
+    const cards = [];
+    for (const contact of rows) {
+      let avatar = `<span class="contact-initials">${esc(contactInitials(contact.name))}</span>`;
+      if (contact.photoMediaId) {
+        try {
+          const photo = await contactsService.getPhoto(contact.id);
+          if (photo) {
+            const url = URL.createObjectURL(photo.blob.type === photo.mimeType ? photo.blob : new Blob([photo.blob], { type: photo.mimeType }));
+            contactListUrls.push(url);
+            avatar = `<img src="${url}" alt="" loading="lazy">`;
+          }
+        } catch (error) {
+          console.error("Contact photo could not be displayed", { contactId: contact.id, error });
+          avatar = `<span class="contact-photo-missing" title="${esc(error?.message || "Foto tidak tersedia")}">${esc(contactInitials(contact.name))}</span>`;
+        }
+      }
+      cards.push(`<article class="card contact-card">
+        <button class="contact-summary" data-contact-action="detail" data-contact-id="${esc(contact.id)}">
+          <span class="contact-avatar">${avatar}</span>
+          <span class="contact-summary-text"><strong>${esc(contact.name)}</strong><small>${esc(contact.categoryName || "Tanpa kategori")}</small>${contact.company ? `<small>${esc(contact.company)}</small>` : ""}</span>
+        </button>
+        ${contact.phone ? `<a class="contact-quick-link" href="${esc(contactsService.links(contact).phone)}">☎ ${esc(contact.phone)}</a>` : ""}
+        <div class="contact-card-actions">
+          <button class="mini" data-contact-action="favorite" data-contact-id="${esc(contact.id)}" aria-label="${contact.favorite ? "Hapus dari favorit" : "Tambahkan ke favorit"}">${contact.favorite ? "★ Favorit" : "☆ Favorit"}</button>
+          <button class="mini" data-contact-action="edit" data-contact-id="${esc(contact.id)}">Edit</button>
+          <button class="mini danger" data-contact-action="delete" data-contact-id="${esc(contact.id)}">Hapus</button>
+        </div>
+      </article>`);
+    }
+    list.innerHTML = contactViewMode === "grid" ? `<div class="contact-grid">${cards.join("")}</div>` : `<div class="contact-list">${cards.join("")}</div>`;
+    list.querySelectorAll(".contact-avatar img").forEach(image => {
+      image.onerror = () => {
+        const fallback = document.createElement("span");
+        fallback.className = "contact-photo-missing";
+        fallback.textContent = image.closest(".contact-card").querySelector(".contact-summary-text strong").textContent.trim().split(/\s+/).slice(0, 2).map(name => name[0]).join("").toUpperCase();
+        image.replaceWith(fallback);
+      };
+    });
+  } catch (error) {
+    reportError(error);
+    list.innerHTML = `<div class="card error-state"><strong>Kontak gagal dimuat</strong><p>${esc(error?.message || "Penyimpanan kontak tidak dapat dibaca.")}</p><button class="secondary" id="retryContactList">Coba lagi</button></div>`;
+    document.getElementById("retryContactList").onclick = () => void drawContacts();
+  }
+}
+
+async function editContact(contactId) {
+  try {
+    const old = contactId ? await contactsService.get(contactId) : null;
+    if (contactId && !old) throw new Error("Kontak tidak ditemukan.");
+    if (activeContactUrl) URL.revokeObjectURL(activeContactUrl);
+    activeContactUrl = null;
+    let photoPreview = "";
+    let photoError = "";
+    if (old?.photoMediaId) {
+      try {
+        const photo = await contactsService.getPhoto(contactId);
+        if (photo) {
+          activeContactUrl = URL.createObjectURL(photo.blob.type === photo.mimeType ? photo.blob : new Blob([photo.blob], { type: photo.mimeType }));
+          photoPreview = `<img src="${activeContactUrl}" alt="Foto ${esc(old.name)}">`;
+        }
+      } catch (error) {
+        photoError = error?.message || "Foto lama tidak tersedia.";
+      }
+    }
+    document.getElementById("modalTitle").textContent = old ? "Edit kontak" : "Tambah kontak";
+    document.getElementById("modalBody").innerHTML = `<form id="contactForm">
+      <div class="contact-photo-editor"><div class="contact-avatar contact-form-avatar" id="contactPhotoPreview">${photoPreview || `<span class="contact-initials">${esc(contactInitials(old?.name || "Kontak"))}</span>`}</div><div class="field"><label for="contactPhoto">Foto profil</label><input id="contactPhoto" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif"><small class="muted">Foto disimpan lokal di perangkat. Format PNG, JPEG, WebP, GIF, BMP, AVIF.</small>${photoError ? `<small class="document-upload-errors">${esc(photoError)}</small>` : ""}</div></div>
+      ${old?.photoMediaId ? '<label class="contact-remove-photo"><input id="removeContactPhoto" type="checkbox"> Hapus foto saat disimpan</label>' : ""}
+      <div class="field"><label for="contactName">Nama lengkap *</label><input id="contactName" name="name" maxlength="120" required value="${esc(old?.name || "")}" autocomplete="name"></div>
+      <div class="field"><label for="contactPhone">Nomor telepon</label><input id="contactPhone" name="phone" type="tel" maxlength="40" value="${esc(old?.phone || "")}" autocomplete="tel"></div>
+      <div class="field"><label for="contactEmail">Email</label><input id="contactEmail" name="email" type="email" maxlength="254" value="${esc(old?.email || "")}" autocomplete="email"></div>
+      <div class="field"><label for="contactAddress">Alamat</label><textarea id="contactAddress" name="address" maxlength="2000" autocomplete="street-address">${esc(old?.address || "")}</textarea></div>
+      <div class="field"><label for="contactBirthday">Tanggal lahir</label><input id="contactBirthday" name="birthday" type="date" value="${esc(old?.birthday || "")}"></div>
+      <div class="field"><label for="contactCompany">Perusahaan atau pekerjaan</label><input id="contactCompany" name="company" maxlength="120" value="${esc(old?.company || "")}" autocomplete="organization"></div>
+      <div class="field"><label for="contactCategory">Kategori</label><select id="contactCategory" name="categoryId">${contactCategoryOptions(old?.categoryId, "Tanpa kategori")}</select></div>
+      <div class="field"><label for="contactNotes">Catatan tambahan</label><textarea id="contactNotes" name="notes" maxlength="20000">${esc(old?.notes || "")}</textarea></div>
+      <label class="contact-favorite-input"><input id="contactFavorite" type="checkbox" ${old?.favorite ? "checked" : ""}> Simpan sebagai favorit</label>
+      <div class="action-row"><button class="primary" type="submit">Simpan kontak</button><button class="secondary" type="button" id="cancelContactForm">Batal</button></div>
+    </form>`;
+    openModal();
+    document.getElementById("cancelContactForm").onclick = closeModal;
+    document.getElementById("contactPhoto").onchange = event => {
+      const file = event.target.files[0];
+      if (!file) return;
+      if (activeContactUrl) URL.revokeObjectURL(activeContactUrl);
+      activeContactUrl = URL.createObjectURL(file);
+      document.getElementById("contactPhotoPreview").innerHTML = `<img src="${activeContactUrl}" alt="Pratinjau foto kontak">`;
+      const removePhoto = document.getElementById("removeContactPhoto");
+      if (removePhoto) removePhoto.checked = false;
+    };
+    document.getElementById("contactForm").onsubmit = async event => {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      try {
+        const photo = document.getElementById("contactPhoto").files[0] || null;
+        await contactsService.save({
+          id: old?.id,
+          name: form.get("name"),
+          phone: form.get("phone"),
+          email: form.get("email"),
+          address: form.get("address"),
+          birthday: form.get("birthday"),
+          company: form.get("company"),
+          categoryId: form.get("categoryId"),
+          notes: form.get("notes"),
+          favorite: document.getElementById("contactFavorite").checked,
+          photo,
+          removePhoto: document.getElementById("removeContactPhoto")?.checked || false
+        });
+        await refreshContacts();
+        closeModal();
+        await drawContacts();
+        renderHome();
+        toast(old ? "Kontak diperbarui." : "Kontak ditambahkan.");
+      } catch (error) {
+        reportError(error);
+      }
+    };
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function showContactDetail(contactId) {
+  try {
+    const contact = await contactsService.get(contactId);
+    if (!contact) throw new Error("Kontak tidak ditemukan.");
+    if (activeContactUrl) URL.revokeObjectURL(activeContactUrl);
+    activeContactUrl = null;
+    let photoMarkup = `<span class="contact-initials">${esc(contactInitials(contact.name))}</span>`;
+    let photoError = "";
+    if (contact.photoMediaId) {
+      try {
+        const photo = await contactsService.getPhoto(contactId);
+        if (photo) {
+          activeContactUrl = URL.createObjectURL(photo.blob.type === photo.mimeType ? photo.blob : new Blob([photo.blob], { type: photo.mimeType }));
+          photoMarkup = `<img src="${activeContactUrl}" alt="Foto ${esc(contact.name)}">`;
+        }
+      } catch (error) {
+        photoError = error?.message || "Foto tidak tersedia.";
+      }
+    }
+    const links = contactsService.links(contact);
+    const categoryName = contactCategories.find(category => category.id === contact.categoryId)?.name || "Tanpa kategori";
+    const detail = [
+      ["Nomor telepon", contact.phone],
+      ["Email", contact.email],
+      ["Alamat", contact.address],
+      ["Tanggal lahir", contact.birthday ? formatDocumentDate(contact.birthday) : ""],
+      ["Perusahaan / pekerjaan", contact.company],
+      ["Kategori", categoryName],
+      ["Catatan", contact.notes]
+    ].filter(([, value]) => value).map(([label, value]) => `<div class="contact-detail-row"><small>${esc(label)}</small><p>${esc(value).replace(/\n/g, "<br>")}</p></div>`).join("");
+    document.getElementById("modalTitle").textContent = contact.name;
+    document.getElementById("modalBody").innerHTML = `<div class="contact-detail-header"><div class="contact-avatar contact-detail-avatar">${photoMarkup}</div><div><h3>${esc(contact.name)}</h3><span class="muted">${esc(categoryName)}${contact.favorite ? " · ★ Favorit" : ""}</span></div></div>
+      ${photoError ? `<p class="document-upload-errors">${esc(photoError)}</p>` : ""}<div class="contact-detail-links">
+        ${links.phone ? `<a class="secondary contact-link" href="${esc(links.phone)}">☎ Telepon</a>` : ""}
+        ${links.whatsapp ? `<a class="secondary contact-link" href="${esc(links.whatsapp)}" target="_blank" rel="noopener noreferrer">◉ WhatsApp</a>` : ""}
+        ${links.email ? `<a class="secondary contact-link" href="${esc(links.email)}">✉ Email</a>` : ""}
+      </div><div class="contact-detail-fields">${detail || '<p class="empty">Belum ada informasi tambahan.</p>'}</div>
+      <div class="action-row"><button class="primary" id="editContactDetail">Edit kontak</button><button class="secondary" id="closeContactDetail">Tutup</button></div>`;
+    const image = document.querySelector("#modalBody .contact-detail-avatar img");
+    if (image) image.onerror = () => {
+      image.remove();
+      document.querySelector("#modalBody .contact-detail-avatar").textContent = contactInitials(contact.name);
+    };
+    document.getElementById("editContactDetail").onclick = () => {
+      closeModal();
+      void editContact(contactId);
+    };
+    document.getElementById("closeContactDetail").onclick = closeModal;
+    openModal();
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function deleteContact(contactId) {
+  const contact = contactRows.find(item => item.id === contactId);
+  if (!confirm(`Hapus kontak${contact ? ` “${contact.name}”` : ""}? Foto profil juga akan dihapus.`)) return;
+  try {
+    await contactsService.delete(contactId);
+    await refreshContacts();
+    await drawContacts();
+    renderHome();
+    toast("Kontak dihapus.");
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function toggleContactFavorite(contactId) {
+  try {
+    await contactsService.toggleFavorite(contactId);
+    await refreshContacts();
+    await drawContacts();
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function manageContactCategories() {
+  try {
+    await refreshContacts();
+    const categoryRows = contactCategories.map(category => `<div class="metadata-row"><span>${esc(category.name)}</span><span><button class="mini" data-contact-category-rename="${esc(category.id)}">Ubah nama</button><button class="mini danger" data-contact-category-delete="${esc(category.id)}">Hapus</button></span></div>`).join("") || '<p class="empty">Belum ada kategori kontak.</p>';
+    document.getElementById("modalTitle").textContent = "Kategori kontak";
+    document.getElementById("modalBody").innerHTML = `<div class="contact-category-list">${categoryRows}</div>
+      <form id="newContactCategory"><div class="field"><label for="newContactCategoryName">Kategori baru</label><input id="newContactCategoryName" maxlength="100" required></div><button class="secondary" type="submit">Tambah kategori</button></form>
+      <div class="action-row"><button class="primary" id="closeContactCategories">Selesai</button></div>`;
+    openModal();
+    document.getElementById("closeContactCategories").onclick = closeModal;
+    document.getElementById("newContactCategory").onsubmit = async event => {
+      event.preventDefault();
+      try {
+        await contactsService.createCategory(document.getElementById("newContactCategoryName").value);
+        await refreshContacts();
+        await drawContacts();
+        toast("Kategori kontak ditambahkan.");
+        await manageContactCategories();
+      } catch (error) {
+        reportError(error);
+      }
+    };
+    document.getElementById("modalBody").onclick = event => {
+      if (!(event.target instanceof Element)) return;
+      const renameButton = event.target.closest("[data-contact-category-rename]");
+      const deleteButton = event.target.closest("[data-contact-category-delete]");
+      if (renameButton) {
+        const category = contactCategories.find(item => item.id === renameButton.dataset.contactCategoryRename);
+        if (category) void documentNameForm("Ubah kategori kontak", "Nama kategori", category.name, async name => {
+          await contactsService.renameCategory(category.id, name);
+          closeModal();
+          await refreshContacts();
+          await drawContacts();
+          await manageContactCategories();
+        });
+      }
+      if (deleteButton) {
+        const category = contactCategories.find(item => item.id === deleteButton.dataset.contactCategoryDelete);
+        if (category && confirm(`Hapus kategori “${category.name}”? Kategori yang digunakan kontak tidak dapat dihapus.`)) {
+          void contactsService.deleteCategory(category.id).then(async () => {
+            await refreshContacts();
+            await drawContacts();
+            await manageContactCategories();
+          }).catch(reportError);
+        }
+      }
+    };
+  } catch (error) {
+    reportError(error);
+  }
+}
+
 async function openModule(name) {
   if (!isReady) return;
   try {
@@ -1188,6 +1580,11 @@ async function openModule(name) {
       await openDocuments();
       return;
     }
+    if (name === "Kontak") {
+      await openContacts();
+      return;
+    }
+    clearContactListUrls();
     activeModule = name;
     document.getElementById("main").classList.add("hidden");
     const view = document.getElementById("view");
@@ -1290,8 +1687,12 @@ function openModal() {
 function closeModal() {
   if (activeDocumentUrl) URL.revokeObjectURL(activeDocumentUrl);
   activeDocumentUrl = null;
+  if (activeContactUrl) URL.revokeObjectURL(activeContactUrl);
+  activeContactUrl = null;
   document.getElementById("modal").classList.add("hidden");
-  document.getElementById("modalBody").replaceChildren();
+  const body = document.getElementById("modalBody");
+  body.replaceChildren();
+  body.onclick = null;
 }
 
 document.getElementById("closeModal").onclick = closeModal;
@@ -1314,6 +1715,10 @@ document.getElementById("quickAdd").onclick = () => {
       } else if (button.dataset.module === "Dokumen") {
         void openDocuments().then(() => {
           if (activeModule === "Dokumen") void openDocumentUpload();
+        });
+      } else if (button.dataset.module === "Kontak") {
+        void openContacts().then(() => {
+          if (activeModule === "Kontak") void editContact();
         });
       }
       else void editRecord(button.dataset.module);
@@ -1357,6 +1762,7 @@ document.getElementById("profileBtn").onclick = profile;
 document.querySelector('[data-tab="profile"]').onclick = profile;
 
 function profile() {
+  clearContactListUrls();
   document.getElementById("main").classList.add("hidden");
   const view = document.getElementById("view");
   view.classList.remove("hidden");
@@ -1490,6 +1896,7 @@ document.getElementById("restoreBtn").onclick = () => document.getElementById("r
 document.getElementById("restoreFile").onchange = event => void restore(event);
 document.querySelector('[data-tab="activity"]').onclick = () => void openModule("Aktivitas");
 document.querySelector('[data-tab="search"]').onclick = () => {
+  clearContactListUrls();
   document.getElementById("main").classList.add("hidden");
   const view = document.getElementById("view");
   view.classList.remove("hidden");
@@ -1499,6 +1906,8 @@ document.querySelector('[data-tab="search"]').onclick = () => {
     if (!(event.target instanceof Element)) return;
     const result = event.target.closest("[data-global-document]");
     if (result) void openDocuments({ documentId: result.dataset.globalDocument });
+    const contact = event.target.closest("[data-global-contact]");
+    if (contact) void openContacts({ contactId: contact.dataset.globalContact });
   };
   document.getElementById("globalSearch").oninput = async event => {
     const query = event.target.value;
@@ -1511,6 +1920,8 @@ document.querySelector('[data-tab="search"]').onclick = () => {
       const matches = await storage.search(query);
       results.innerHTML = matches.map(item => item.store === "documents"
         ? `<button class="card global-search-document" data-global-document="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Dokumen</small><p class="muted">${esc(item.body || "Buka detail dokumen")}</p></button>`
+        : item.store === "contacts"
+          ? `<button class="card global-search-document" data-global-contact="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Kontak</small><p class="muted">${esc(item.body || "Buka detail kontak")}</p></button>`
         : `<article class="card"><strong>${esc(item.title)}</strong><small class="muted"> · ${esc(item.module || item.store)}</small><p class="muted">${esc(item.body || "")}</p></article>`
       ).join("");
     } catch (error) {

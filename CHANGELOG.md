@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — Modul 3: Contacts
+
+- Implementasikan pengelolaan kontak lokal dengan tambah/detail/edit/hapus, validasi input, pencegahan duplikat nomor telepon/email, dan konfirmasi hapus.
+- Tambahkan foto profil sebagai Blob melalui Core media, termasuk validasi signature gambar, pergantian/penghapusan foto, proteksi relasi, serta pembersihan URL pratinjau sementara.
+- Tambahkan kategori kontak kustom, favorit, pencarian nama/telepon/email/kategori, filter kategori/favorit, pengurutan nama/tanggal, serta tampilan grid dan list.
+- Tambahkan detail kontak dengan tautan telepon, WhatsApp, dan email; integrasikan dashboard, navigasi, quick-add, dan hasil pencarian global.
+- Metadata kontak, kategori, dan foto menggunakan Core/IndexedDB dan tercakup backup/restore `.akirabackup`; tidak menambah database, enkripsi, server, atau layanan eksternal.
+- Tambahkan pengujian Contacts untuk CRUD, validasi/duplikat, pencarian, kategori, favorit, foto Blob/relasi, quota, persistence setelah reopen, dan backup/restore.
+
 ## Unreleased — Modul 2: Documents
 
 - Implementasikan Documents dengan upload lokal ke IndexedDB melalui Core media API; file tersimpan sebagai Blob dan tidak dikirim ke layanan eksternal.

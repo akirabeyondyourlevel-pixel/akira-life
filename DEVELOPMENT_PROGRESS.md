@@ -1,6 +1,6 @@
 # AKIRA LIFE — Progres Pengembangan
 
-## Status saat ini: Modul 2 — Documents
+## Status saat ini: Modul 3 — Contacts
 
 - [x] Branch kerja `akira-life-development`; checkpoint awal dan tahap persiapan tetap tersedia.
 - [x] IndexedDB berversi, object store modul, indeks, transaksi, migrasi localStorage satu kali.
@@ -17,7 +17,11 @@
 - [x] Documents: preview PDF/gambar/teks, download, rename, detail, kategori, folder, pindah, pencarian, sort, dan grid/list.
 - [x] Hapus dokumen/folder/kategori mengikuti perlindungan relasi Core; upload menampilkan error format rusak/tidak didukung dan kuota.
 - [x] Backup/restore Core mempertahankan metadata dokumen, referensi, dan isi Blob; persistence diuji setelah reopen.
-- [x] Suite Core, Vault, Documents, PWA, dan regresi otomatis Node/fake-indexeddb lulus.
+- [x] Contacts memakai object store `contacts`, kategori, serta media Blob yang sudah disediakan Core; Core dan skema database tidak diubah.
+- [x] Contacts: CRUD, validasi duplikat, foto profil, kategori kustom, favorit, pencarian/filter/sort, detail, dan aksi telepon/WhatsApp/email.
+- [x] Contacts terintegrasi dengan dashboard, quick-add, pencarian global, dan precache service worker; URL foto sementara dibersihkan saat navigasi/modal ditutup.
+- [x] Foto dan metadata Contacts ikut backup/restore Core; dites sebagai Blob setelah koneksi ditutup dan dibuka kembali.
+- [x] Suite Core, Vault, Documents, Contacts, PWA, dan regresi otomatis Node/fake-indexeddb lulus.
 - [x] Dokumentasi arsitektur, skema, testing, recovery, progres, dan changelog diperbarui.
 - [ ] Verifikasi pada browser native dan deployment GitHub Pages.
 
@@ -32,16 +36,22 @@
 ## Urutan tahap lanjutan
 
 1. Uji Core System pada browser HTTPS/localhost nyata, termasuk restore gagal dan migrasi dari profil lama.
-2. Implementasikan UI khusus Kontak dan Galeri menggunakan API Core.
+2. Implementasikan UI Galeri menggunakan API Core.
 3. Implementasikan relasi Pohon Keluarga, Utang/Piutang dan pembayaran, Kalkulator, Catatan, serta Jadwal.
 4. Implementasikan AKIRA Studio dan Portofolio; integrasikan aset/media.
-5. Selesaikan global search, navigasi detail modul lain, pengaturan, bahasa, dan aksesibilitas.
+5. Selesaikan navigasi detail modul lain, pengaturan, bahasa, dan aksesibilitas.
 6. Jalankan regression test seluruh modul, install/offline/update PWA, dan uji GitHub Pages pada subpath.
 
 ## Hasil validasi Core System
 
 - `node --check core.js vault.js documents.js app.js sw.js`: lulus.
-- `npm test`: 9 lulus, 0 gagal (Core, Vault, Documents, dan PWA).
+- `npm test`: 10 lulus, 0 gagal (Core, Vault, Documents, Contacts, dan PWA).
 - `git diff --check`: lulus.
 - `npm install`: 0 vulnerability dilaporkan.
 - `fake-indexeddb` menguji API IndexedDB tetapi bukan implementasi browser native. Tidak ada Chromium/Firefox di lingkungan ini, sehingga pengujian UI/browser, persistence lintas proses browser, quota native, installability, dan deployment belum dilakukan. Rincian ada di [TESTING.md](./TESTING.md).
+
+## Validasi Modul 3 — Contacts
+
+- `node --test tests/contacts.test.js`: 1 test lulus, 0 gagal.
+- Tes meliputi CRUD, validasi, duplikat nomor/email, kategori, favorit, pencarian, sort, relasi foto Blob, quota, reopen IndexedDB, serta backup/restore foto dan metadata.
+- Suite regresi `npm test`: 10 lulus, 0 gagal. Syntax check seluruh modul dan `git diff --check`: lulus.

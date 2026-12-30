@@ -8,6 +8,7 @@ npm test
 node --check core.js
 node --check vault.js
 node --check documents.js
+node --check contacts.js
 node --check app.js
 node --check sw.js
 ```
@@ -28,11 +29,13 @@ node --check sw.js
 
 `tests/documents.test.js` menguji upload dan Blob/metadata, validasi format rusak/tidak didukung, preview, rename, pindah, kategori/folder, sorting/pencarian global, penanganan quota, delete, persistence setelah reopen, serta backup/restore isi file.
 
+`tests/contacts.test.js` menguji tambah/edit/hapus, validasi dan duplikat nomor/email, pencarian/filter/sort, kategori, favorit, tautan telepon/WhatsApp/email, foto Blob beserta owner/reference, penghapusan foto, penanganan quota, persistence setelah reopen, serta backup/restore metadata dan isi foto.
+
 `tests/pwa.test.js` memeriksa URL manifest/aset pada subpath GitHub Pages dan mensimulasikan install/activate/fallback navigasi service worker.
 
 ## Hasil terakhir
 
-Node.js v24.22.2: **9 test lulus, 0 gagal**; syntax check `core.js`, `vault.js`, `documents.js`, `app.js`, dan `sw.js` lulus; `git diff --check` lulus. Instalasi dependency dev melaporkan 0 vulnerability.
+Node.js v24.22.2: **10 test lulus, 0 gagal** untuk Core, Vault, Documents, Contacts, dan PWA; syntax check seluruh modul serta `git diff --check` lulus. Instalasi dependency dev sebelumnya melaporkan 0 vulnerability.
 
 ## Batas pengujian
 
