@@ -3561,6 +3561,15 @@ function clearPortfolioUrls() {
   portfolioUrls = [];
 }
 
+async function portfolioMediaUrl(mediaId) {
+  if (!mediaId) return "";
+  const media = await storage.media.get(mediaId);
+  if (!media?.blob) return "";
+  const url = URL.createObjectURL(media.blob);
+  portfolioUrls.push(url);
+  return url;
+}
+
 async function renderPortfolioDashboard() {
   const container = document.getElementById("portfolioDashboard");
   if (!container || !portfolioService) return;
