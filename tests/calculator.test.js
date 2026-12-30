@@ -105,3 +105,20 @@ test("calculator source does not use dynamic code execution", async () => {
   const source = await fs.readFile(new URL("../calculator.js", import.meta.url), "utf8");
   assert.doesNotMatch(source, /\beval\s*\(|\bFunction\s*\(/);
 });
+
+
+test("mobile calculator uses the in-app keypad without opening the system keyboard", async () => {
+  const appSource = await fs.readFile(new URL("../app.js", import.meta.url), "utf8");
+  assert.match(appSource, /id="calculatorExpression"[^>]*inputmode="none"[^>]*readonly/);
+  assert.match(appSource, /aria-readonly="true"/);
+  assert.match(appSource, /data-calculator-key/);
+  assert.match(appSource, /input\.focus\(\)/);
+});
+
+test("mobile calculator layout reserves space above bottom navigation and scales keypad to viewport height", async () => {
+  const cssSource = await fs.readFile(new URL("../style.css", import.meta.url), "utf8");
+  assert.match(cssSource, /\.app:has\(\.calculator-tabs\)/);
+  assert.match(cssSource, /padding-bottom:\s*calc\(76px \+ env\(safe-area-inset-bottom\)\)/);
+  assert.match(cssSource, /min-height:\s*clamp\(38px, 5\.4dvh, 48px\)/);
+  assert.match(cssSource, /max-height:\s*760px/);
+});
