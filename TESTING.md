@@ -17,8 +17,11 @@ node --check notes.js
 node --check schedule.js
 node --check studio.js
 node --check portfolio.js
+node --check gallery.js
+node --check universal-backup.js
 node --check app.js
 node --check sw.js
+node --check scripts/build.js
 ```
 
 `fake-indexeddb` adalah dependency dev-only untuk Node; file aplikasi tidak mengimpor library tersebut. Tidak ada backend atau CDN pada test maupun runtime.
@@ -55,14 +58,18 @@ node --check sw.js
 
 `tests/portfolio.test.js` menguji CRUD karya, validasi tanggal/tautan/status, kategori dan rename, tag/pencarian/filter/sorting, favorit/pin, cover dan lampiran Blob, validasi signature/format, referensi media Core, hubungan ID brand/proyek dan larangan hapus proyek yang tertaut, statistik dashboard, persistence setelah reopen, pencarian global, serta backup/restore metadata dan Blob.
 
+`tests/gallery.test.js` menguji passphrase alfanumerik, AES-GCM Blob foto/video, unlock/lock, perubahan sandi dan re-enkripsi, format rusak, favorit, album multi-relasi, pencarian global, penghapusan media/album, persistence, dan pelaporan quota.
+
+`tests/universal-backup.test.js` menguji arsip ZIP standar, isi dan dokumentasi recovery kit, dekripsi Gallery saat ekspor, hash/ukuran/media/relasi, restore Core atomik, re-enkripsi Gallery, penolakan sandi salah dan file rusak.
+
 `tests/pwa.test.js` memeriksa URL manifest/aset pada subpath GitHub Pages dan mensimulasikan install/activate/fallback navigasi service worker.
 
-## Hasil terakhir
+## Hasil Modul 12
 
-Node.js v24.22.2: **22 test lulus, 0 gagal** untuk Core, Vault, Documents, Contacts, Family Tree, Debt, Receivables, Calculator, Notes, Schedule, AKIRA Studio, Portfolio, dan PWA. Syntax check seluruh JavaScript aplikasi/test serta `git diff --check` lulus. Instalasi dependency dev sebelumnya melaporkan 0 vulnerability.
+Node.js v24.22.2: **25 test lulus, 0 gagal**, mencakup Modul 1–12 dan PWA. Syntax check seluruh JavaScript aplikasi/test, `git diff --check`, dan `npm run build` lulus; build menghasilkan 27 aset statis.
 
 ## Batas pengujian
 
-Lingkungan pengerjaan tidak memiliki browser Chromium/Firefox dan tidak menyediakan IndexedDB native untuk Node. Karena itu IndexedDB diuji dengan `fake-indexeddb` (emulasi API), Web Crypto berjalan melalui implementasi Node, dan service worker diuji dengan harness event di Node. Installability Chrome Android, interaksi DOM nyata, kuota browser, IndexedDB native setelah proses/browser ditutup, mode offline fisik, serta deployment Pages **belum diverifikasi di browser**. Jangan anggap simulasi ini sebagai bukti uji lintas-browser.
+Lingkungan pengerjaan tidak memiliki browser Chromium/Firefox dan tidak menyediakan IndexedDB native untuk Node. Karena itu IndexedDB diuji dengan `fake-indexeddb` (emulasi API), Web Crypto berjalan melalui implementasi Node, dan service worker diuji dengan harness event di Node. Installability Chrome Android, interaksi DOM nyata, kuota browser, IndexedDB native setelah proses/browser ditutup, mode offline fisik, serta deployment Pages **belum diverifikasi di browser**. Jangan anggap simulasi ini sebagai bukti uji lintas-browser. GitHub Pages baru dapat diverifikasi setelah workflow berjalan pada commit yang di-push.
 
 Sebelum rilis, jalankan checklist browser HTTPS/localhost pada perangkat nyata: migrasi localStorage yang berisi Vault, reload dan unlock, CRUD, media, ekspor/impor backup, tutup-buka browser, salah kata sandi/file rusak, mode offline, install, dan pembaruan service worker.

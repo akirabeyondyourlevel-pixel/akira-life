@@ -2,7 +2,7 @@
 
 ## Status implementasi
 
-Core System berjalan di browser dan tidak memerlukan backend/CDN. `core.js` menyediakan IndexedDB, migrasi, penyimpanan entitas dan Blob, enkripsi Vault, pencarian dasar, serta backup/restore. `app.js` memakai Core API; fallback penyimpanan utama ke localStorage tidak ada. UI domain khusus tersedia untuk Vault, Documents, Contacts, Family Tree, Debt, Receivables, Calculator, Notes, Schedule, dan AKIRA Studio.
+Core System berjalan di browser dan tidak memerlukan backend/CDN. `core.js` menyediakan IndexedDB, migrasi, penyimpanan entitas dan Blob, enkripsi Vault, pencarian, serta backup/restore. `app.js` memakai Core API; fallback penyimpanan utama ke localStorage tidak ada. UI domain khusus tersedia untuk seluruh 12 modul.
 
 ## Lapisan aplikasi
 
@@ -11,6 +11,7 @@ Core System berjalan di browser dan tidak memerlukan backend/CDN. `core.js` meny
 3. **Core API** — `core.js`; modul menggunakan `records`, `entities`, `media`, `settings`, `activity`, `vault`, `backup`, dan `search`.
 4. **IndexedDB** — database `akira-life`, versi skema `1`, object store per domain, indeks, serta transaksi atomik untuk operasi terkait.
 5. **Web Crypto** — AES-GCM-256 dan PBKDF2-HMAC-SHA-256; semua kriptografi berjalan lokal.
+6. **Universal ZIP** — `universal-backup.js` membuat arsip ZIP32 mandiri dan memvalidasi ukuran, CRC-32, SHA-256, path, database, serta relasi sebelum restore Core atomik.
 
 Tidak ada transaksi mentah yang mengekspos store internal (`records`, `vaultMeta`, `appMeta`, `activity`) ke UI. Record Personal Vault harus lewat `records.put/list/get/delete` agar enkripsi tidak dapat dilewati oleh jalur penyimpanan normal.
 
@@ -50,6 +51,20 @@ Store `records` menyimpan record generik untuk UI yang sudah ada. Store khusus e
 - Tugas yang memiliki deadline dan pengingat membuat jadwal satu-kali lewat layanan Schedule Core. Penandaan selesai menyelaraskan status agenda dan penghapusan tugas menghapus agenda terkait. Izin notifikasi tetap mengikuti aksi opt-in dan batasan browser Schedule.
 - Aset punya row `brandAssets` dan `mediaId` dengan `ownerStore: "brandAssets"`/`ownerId`; penghapusan melepas referensi sebelum menghapus Blob. Core backup/restore mencakup semua record, brand, agenda, metadata aset, dan konten Blob yang sama.
 - Pencarian global memakai judul/body record Studio melalui Core search. UI mengarahkan hasil proyek/tugas/catatan ke workspace terkait; data bisnis tidak dikirim ke server.
+
+## Galeri Pribadi
+
+- `gallery.js` menggunakan Core `media`, `albums`, `settings`, dan storage estimate; tidak membuat database/media store lain. Data album menyimpan daftar ID media, sehingga file yang tergabung di banyak album tidak digandakan.
+- Foto/video yang diterima diperiksa ekstensi, MIME, dan signature. Blob dienkripsi dengan AES-GCM-256 menggunakan kunci PBKDF2-HMAC-SHA-256 khusus Gallery (salt acak, 600.000 iterasi); sandi dan CryptoKey tidak disimpan.
+- Metadata file Galeri tetap perlu tersedia untuk organisasi/pencarian dan karena itu tidak dienkripsi. Blob foto/video dienkripsi. Sandi terlupa tidak dapat direset; backup universal meminta sandi yang benar untuk mendekripsi Gallery saat ekspor.
+- Core memvalidasi relasi `albums.mediaIds`, melindungi media yang masih direferensikan, dan memeriksa metadata Gallery ketika snapshot dipulihkan. Lock Gallery memusnahkan referensi CryptoKey aplikasi saat navigasi meninggalkan modul; browser mengontrol pembersihan memori aktual.
+
+## Backup ZIP universal
+
+- `.akirabackup` Core tetap backup rahasia terenkripsi. ZIP universal merupakan format terpisah dan eksplisit: JSON semua store, indeks media, file Blob, manifest SHA-256, schema, README, serta recovery kit.
+- Gallery Blob didekripsi ke file asli dalam ZIP setelah verifikasi sandi. Restore memeriksa CRC-32 ZIP, hash/ukuran setiap entry, seluruh store dan referensi, lalu mengenkripsi kembali media Gallery memakai credential yang disertakan sebelum memanggil validasi/restore Core.
+- ZIP universal tidak dienkripsi. Konfirmasi UI menjelaskan konten sensitif; Personal Vault plaintext hanya dimasukkan setelah persetujuan terpisah. Biasanya store Records tetap membawa envelope Vault ciphertext.
+- ZIP32 tidak mendukung arsip di atas batas format 4 GiB dan operasi membaca/menghasilkan arsip memerlukan buffer memori. Jika kapasitas atau memori habis, export gagal tanpa mengubah database. Backup terenkripsi chunked tetap disediakan sebagai alternatif.
 
 Data modul lain **belum dienkripsi saat tersimpan di perangkat**. Backup penuh dienkripsi, tetapi jangan menganggap semua object store telah dienkripsi at-rest.
 

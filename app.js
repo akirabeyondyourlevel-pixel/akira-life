@@ -17,6 +17,10 @@ const notesService = globalThis.AkiraNotes && storage ? globalThis.AkiraNotes.cr
 const scheduleService = globalThis.AkiraSchedule && storage ? globalThis.AkiraSchedule.create(storage) : null;
 const studioService = globalThis.AkiraStudio && storage ? globalThis.AkiraStudio.create(storage, scheduleService) : null;
 const portfolioService = globalThis.AkiraPortfolio && storage ? globalThis.AkiraPortfolio.create(storage) : null;
+const galleryService = globalThis.AkiraGallery && storage ? globalThis.AkiraGallery.create(storage) : null;
+const universalBackupService = globalThis.AkiraUniversalBackup && storage && galleryService
+  ? globalThis.AkiraUniversalBackup.create(storage, galleryService)
+  : null;
 const LEDGER_CONFIGS = {
   debt: { service: debtsService, title: "Utang", personField: "lenderName", dateField: "loanDate", partyLabel: "Pemberi pinjaman", amountLabel: "Jumlah utang awal", startDateLabel: "Tanggal pinjaman", startDateHelp: "Tanggal pinjaman", dashboardId: "debtDashboard", idOption: "debtId" },
   receivable: { service: receivablesService, title: "Piutang", personField: "borrowerName", dateField: "lentDate", partyLabel: "Peminjam", amountLabel: "Nominal awal", startDateLabel: "Tanggal uang dipinjamkan", dashboardId: "receivableDashboard" }
@@ -91,6 +95,13 @@ let portfolioCategories = [];
 let portfolioViewMode = "grid";
 let portfolioUrls = [];
 let portfolioDashboardRevision = 0;
+let galleryItems = [];
+let galleryAlbums = [];
+let galleryUrls = [];
+let gallerySelection = new Set();
+let galleryViewMode = "grid";
+let gallerySortBy = "newest";
+let galleryDashboardRevision = 0;
 let booting = false;
 let isReady = false;
 
@@ -163,6 +174,7 @@ function renderHome() {
   void renderScheduleDashboard();
   void renderStudioDashboard();
   void renderPortfolioDashboard();
+  void renderGalleryDashboard();
 }
 
 function formatRupiah(value) {
@@ -482,6 +494,7 @@ function start() {
 
 function showHome() {
   if (!confirmNoteDiscard()) return;
+  leaveGallery();
   clearContactListUrls();
   clearFamilyTreePhotoUrls();
   clearStudioUrls();
@@ -3576,6 +3589,36 @@ async function renderPortfolioDashboard() {
   }
 }
 
+function leaveGallery() {
+  galleryService?.lock();
+  for (const url of galleryUrls) URL.revokeObjectURL(url);
+  galleryUrls = [];
+  gallerySelection.clear();
+}
+
+async function renderGalleryDashboard() {
+  const container = document.getElementById("galleryDashboard");
+  if (!container || !galleryService) return;
+  const revision = ++galleryDashboardRevision;
+  try {
+    const [status, info] = await Promise.all([galleryService.securityStatus(), galleryService.storageInfo()]);
+    if (revision !== galleryDashboardRevision || !document.getElementById("galleryDashboard")) return;
+    const size = info.galleryBytes < 1024 * 1024
+      ? `${(info.galleryBytes / 1024).toFixed(1)} KiB`
+      : `${(info.galleryBytes / (1024 * 1024)).toFixed(1)} MiB`;
+    container.innerHTML = `<div class="section-head"><h2>Galeri Pribadi</h2><button class="text-btn" data-gallery-dashboard-open>${status.configured ? "Buka terkunci" : "Siapkan"}</button></div>
+      <div class="gallery-home-stats"><span><strong>${info.available ? `${info.percent.toFixed(1)}%` : "—"}</strong> storage aplikasi</span><span><strong>${size}</strong> media Galeri</span></div>
+      ${info.available && info.percent >= 80 ? '<p class="gallery-storage-warning">Penyimpanan browser mendekati kapasitas. Cadangkan data dan periksa penyimpanan perangkat.</p>' : ""}
+      <button class="secondary gallery-home-open" data-gallery-dashboard-open>${status.configured ? "Buka Galeri dengan sandi" : "Buat sandi internal Galeri"}</button>`;
+    container.onclick = event => {
+      if (event.target.closest("[data-gallery-dashboard-open]")) void openGallery();
+    };
+  } catch (error) {
+    reportError(error);
+    container.innerHTML = `<div class="section-head"><h2>Galeri Pribadi</h2></div><p class="error-state">Ringkasan Galeri tidak dapat dimuat. ${esc(error?.message || "")}</p>`;
+  }
+}
+
 async function drawStudio() {
   if (!studioService) throw new Error("Core System AKIRA Studio tidak tersedia.");
   clearStudioUrls();
@@ -4880,9 +4923,379 @@ async function showPortfolioDetail(itemId) {
   };
 }
 
+function formatGalleryBytes(size) {
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KiB`;
+  if (size < 1024 * 1024 * 1024) return `${(size / (1024 * 1024)).toFixed(1)} MiB`;
+  return `${(size / (1024 * 1024 * 1024)).toFixed(2)} GiB`;
+}
+
+async function openGallery(options = {}) {
+  if (!isReady) return;
+  if (!confirmNoteDiscard()) return;
+  try {
+    if (!galleryService) throw new Error("Core System Galeri tidak tersedia.");
+    if (activeModule !== "Galeri") leaveGallery();
+    clearContactListUrls();
+    clearFamilyTreePhotoUrls();
+    clearStudioUrls();
+    clearPortfolioUrls();
+    activeModule = "Galeri";
+    galleryPendingMediaId = options.mediaId || "";
+    document.getElementById("main").classList.add("hidden");
+    const view = document.getElementById("view");
+    view.classList.remove("hidden");
+    document.querySelectorAll(".nav-item").forEach(button => button.classList.remove("active"));
+    view.innerHTML = '<section class="card gallery-loading" role="status">Memeriksa kunci Galeri…</section>';
+    const status = await galleryService.securityStatus();
+    if (!status.configured) {
+      drawGalleryGate(true);
+      return;
+    }
+    if (!status.unlocked) {
+      drawGalleryGate(false);
+      return;
+    }
+    await drawGallery();
+    if (galleryPendingMediaId) {
+      const mediaId = galleryPendingMediaId;
+      galleryPendingMediaId = "";
+      await showGalleryDetail(mediaId);
+    }
+  } catch (error) {
+    reportError(error);
+    if (activeModule === "Galeri") {
+      const view = document.getElementById("view");
+      view.innerHTML = `<section class="card error-state"><h2>Galeri tidak dapat dibuka</h2><p>${esc(error?.message || "Terjadi kesalahan saat membaca media lokal.")}</p><button class="secondary" data-gallery-retry>Coba lagi</button></section>`;
+      view.querySelector("[data-gallery-retry]").onclick = () => void openGallery(options);
+    }
+  }
+}
+
+function drawGalleryGate(isSetup) {
+  const view = document.getElementById("view");
+  view.innerHTML = `<div class="view-title"><button class="back" id="galleryBack">←</button><h1>Galeri Pribadi</h1></div>
+    <section class="card gallery-gate">
+      <span class="empty-state-icon">▣</span>
+      <h2>${isSetup ? "Buat sandi internal" : "Galeri terkunci"}</h2>
+      <p>${isSetup
+        ? "Media akan dienkripsi lokal dengan AES-256-GCM. Sandi tidak disimpan; jika terlupa, media tidak dapat didekripsi."
+        : "Masukkan sandi internal Galeri untuk membuka media terenkripsi di perangkat ini."}</p>
+      <form id="galleryGateForm">
+        <div class="field"><label for="galleryPassword">${isSetup ? "Sandi baru" : "Sandi Galeri"}</label><input id="galleryPassword" type="password" minlength="8" maxlength="64" autocomplete="${isSetup ? "new-password" : "current-password"}" required></div>
+        ${isSetup ? `<div class="field"><label for="galleryPasswordConfirm">Ulangi sandi</label><input id="galleryPasswordConfirm" type="password" minlength="8" maxlength="64" autocomplete="new-password" required></div><p class="muted">Gunakan 8–64 karakter berupa huruf dan angka, dengan minimal satu dari masing-masing.</p>` : ""}
+        <button class="primary" type="submit">${isSetup ? "Buat sandi dan buka Galeri" : "Buka Galeri"}</button>
+      </form>
+    </section>`;
+  document.getElementById("galleryBack").onclick = showHome;
+  document.getElementById("galleryGateForm").onsubmit = async event => {
+    event.preventDefault();
+    const password = document.getElementById("galleryPassword").value;
+    const confirmation = document.getElementById("galleryPasswordConfirm")?.value;
+    if (isSetup && password !== confirmation) {
+      toast("Sandi tidak cocok.");
+      return;
+    }
+    try {
+      if (isSetup) await galleryService.setup(password);
+      else await galleryService.unlock(password);
+      document.getElementById("galleryPassword").value = "";
+      if (document.getElementById("galleryPasswordConfirm")) document.getElementById("galleryPasswordConfirm").value = "";
+      await drawGallery();
+      await renderGalleryDashboard();
+      if (galleryPendingMediaId) {
+        const mediaId = galleryPendingMediaId;
+        galleryPendingMediaId = "";
+        await showGalleryDetail(mediaId);
+      }
+    } catch (error) {
+      reportError(error);
+    }
+  };
+}
+
+async function refreshGallery() {
+  [galleryItems, galleryAlbums] = await Promise.all([galleryService.list({ sortBy: gallerySortBy }), galleryService.listAlbums()]);
+}
+
+async function drawGallery() {
+  if (!galleryService || activeModule !== "Galeri") return;
+  const view = document.getElementById("view");
+  try {
+    const [status, info] = await Promise.all([galleryService.securityStatus(), galleryService.storageInfo()]);
+    if (!status.unlocked) {
+      leaveGallery();
+      drawGalleryGate(false);
+      return;
+    }
+    await refreshGallery();
+    const query = document.getElementById("gallerySearch")?.value || "";
+    const albumId = document.getElementById("galleryAlbumFilter")?.value || "";
+    const filterType = document.getElementById("galleryTypeFilter")?.value || "";
+    const favoritesOnly = galleryFavoritesOnly;
+    const rows = await galleryService.list({ query, albumId, type: filterType, favoritesOnly, sortBy: gallerySortBy });
+    const usage = info.available
+      ? `<div class="gallery-storage-card"><div class="gallery-storage-label"><strong>Penyimpanan perangkat</strong><span>${formatGalleryBytes(info.usage)} / perkiraan ${formatGalleryBytes(info.quota)}</span></div><div class="gallery-storage-meter"><span style="width:${info.percent}%"></span></div><small>${info.percent.toFixed(1)}% penggunaan aplikasi · Media Galeri ${formatGalleryBytes(info.galleryBytes)}</small>${info.percent >= 80 ? '<p class="gallery-storage-warning">Kapasitas browser mendekati batas. Hapus data yang tidak diperlukan atau buat backup.</p>' : ""}</div>`
+      : `<div class="gallery-storage-card"><strong>Penyimpanan perangkat</strong><p class="muted">Browser tidak menyediakan estimasi penggunaan dan kuota. Ukuran total media Galeri: ${formatGalleryBytes(info.galleryBytes)}.</p></div>`;
+    const albumOptions = galleryAlbums.map(album => `<option value="${esc(album.id)}">${esc(album.name)} (${album.mediaIds.length})</option>`).join("");
+    const cards = rows.map(item => `<article class="card gallery-item ${gallerySelection.has(item.id) ? "gallery-item-selected" : ""}">
+      <label class="gallery-select"><input type="checkbox" data-gallery-select="${esc(item.id)}" ${gallerySelection.has(item.id) ? "checked" : ""} aria-label="Pilih ${esc(item.name)}"><span>Pilih</span></label>
+      <button class="gallery-item-open" data-gallery-open="${esc(item.id)}" aria-label="Pratinjau ${esc(item.name)}">
+        <span class="gallery-item-icon">${item.mimeType.startsWith("image/") ? "▧" : "▶"}</span><strong>${esc(item.name)}</strong>
+      </button>
+      <div class="gallery-item-meta"><span>${esc(item.mimeType)}</span><span>${formatGalleryBytes(item.size)}</span><span>${esc(formatDocumentDate(item.date))}</span></div>
+      ${item.albumNames.length ? `<div class="gallery-item-albums">${item.albumNames.map(name => `<span>${esc(name)}</span>`).join("")}</div>` : ""}
+      <div class="gallery-item-actions"><button class="mini" data-gallery-favorite="${esc(item.id)}">${item.favorite ? "★ Favorit" : "☆ Favorit"}</button><button class="mini" data-gallery-albums="${esc(item.id)}">Album</button></div>
+    </article>`).join("");
+    const selectedCount = gallerySelection.size;
+    view.innerHTML = `<div class="view-title"><button class="back" id="galleryBack">←</button><h1>Galeri Pribadi</h1><button class="mini" id="galleryLock">Kunci</button></div>
+      ${usage}
+      <div class="gallery-tabs"><button data-gallery-tab="timeline" aria-selected="${galleryTab === "timeline"}">Timeline</button><button data-gallery-tab="albums" aria-selected="${galleryTab === "albums"}">Album (${galleryAlbums.length})</button></div>
+      ${galleryTab === "timeline" ? `<div class="gallery-toolbar">
+        <input class="searchbox" id="gallerySearch" type="search" placeholder="Cari nama, tanggal, atau album…" aria-label="Cari media Galeri">
+        <select class="searchbox" id="galleryAlbumFilter" aria-label="Filter album"><option value="">Semua album</option>${albumOptions}</select>
+        <select class="searchbox" id="galleryTypeFilter" aria-label="Filter foto atau video"><option value="">Foto dan video</option><option value="photos">Foto saja</option><option value="videos">Video saja</option></select>
+      </div>
+      <div class="gallery-toolbar gallery-sort-toolbar"><label class="sort-control">Urutkan<select class="searchbox" id="gallerySort"><option value="newest">Terbaru</option><option value="oldest">Terlama</option><option value="name">Nama</option></select></label>
+        <button class="secondary" id="galleryFavorites" aria-pressed="${favoritesOnly}">${favoritesOnly ? "★ Favorit aktif" : "☆ Favorit"}</button>
+        <div class="view-toggle"><button class="mini ${galleryViewMode === "grid" ? "selected" : ""}" data-gallery-view="grid">Grid</button><button class="mini ${galleryViewMode === "list" ? "selected" : ""}" data-gallery-view="list">Daftar</button></div>
+      </div>
+      <div class="gallery-actions"><label class="gallery-upload-label" for="galleryUpload">＋ Unggah foto/video</label><input id="galleryUpload" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,image/avif,image/x-icon,video/mp4,video/quicktime,video/webm,video/ogg,.jpg,.jpeg,.png,.gif,.webp,.bmp,.avif,.ico,.mp4,.m4v,.mov,.webm,.ogv,.ogg" multiple hidden>
+        <button class="secondary" id="galleryManageAlbums">Kelola album</button><button class="secondary" id="galleryChangePassword">Ganti sandi</button>
+        ${selectedCount ? `<span class="gallery-selected-count">${selectedCount} dipilih</span><button class="mini danger" id="galleryDeleteSelected">Hapus permanen</button>` : ""}
+      </div>
+      <div id="galleryList" aria-live="polite">${rows.length ? `<div class="gallery-grid gallery-${galleryViewMode}">${cards}</div>` : `<div class="card empty-state"><span class="empty-state-icon">▧</span><strong>${galleryItems.length ? "Media tidak ditemukan" : "Galeri masih kosong"}</strong><p>${galleryItems.length ? "Ubah pencarian atau filter." : "Unggah foto atau video. File hanya disimpan di penyimpanan AKIRA LIFE pada perangkat ini."}</p>${galleryItems.length ? "" : '<label class="primary gallery-empty-upload" for="galleryUpload">＋ Unggah media</label>'}</div>`}</div>` : `<div class="gallery-album-list">
+        <button class="secondary gallery-create-album" id="galleryCreateAlbum">＋ Buat album</button>
+        ${galleryAlbums.length ? galleryAlbums.map(album => `<article class="card gallery-album-card"><button data-gallery-select-album="${esc(album.id)}"><strong>${esc(album.name)}</strong><small>${album.mediaIds.length} media · tidak menggandakan file</small></button><div class="record-actions"><button class="mini" data-gallery-rename-album="${esc(album.id)}">Ubah nama</button><button class="mini danger" data-gallery-delete-album="${esc(album.id)}">Hapus album</button></div></article>`).join("") : '<div class="card empty-state"><strong>Belum ada album</strong><p>Buat album untuk mengelompokkan media tanpa menyalin file.</p></div>'}
+      </div>`}`;
+    document.getElementById("galleryBack").onclick = showHome;
+    document.getElementById("galleryLock").onclick = () => { leaveGallery(); drawGalleryGate(false); };
+    view.querySelectorAll("[data-gallery-tab]").forEach(button => button.onclick = () => { galleryTab = button.dataset.galleryTab; void drawGallery(); });
+    if (galleryTab === "timeline") {
+      const albumFilter = document.getElementById("galleryAlbumFilter");
+      if (gallerySelectedAlbum && galleryAlbums.some(album => album.id === gallerySelectedAlbum)) albumFilter.value = gallerySelectedAlbum;
+      document.getElementById("gallerySearch").oninput = () => void drawGallery();
+      albumFilter.onchange = event => { gallerySelectedAlbum = event.target.value; void drawGallery(); };
+      document.getElementById("galleryTypeFilter").onchange = () => void drawGallery();
+      document.getElementById("gallerySort").value = gallerySortBy;
+      document.getElementById("gallerySort").onchange = event => { gallerySortBy = event.target.value; void drawGallery(); };
+      document.getElementById("galleryFavorites").onclick = event => {
+        const button = event.currentTarget;
+        const enabled = button.getAttribute("aria-pressed") !== "true";
+        button.setAttribute("aria-pressed", String(enabled));
+        galleryFavoritesOnly = enabled;
+        void drawGallery();
+      };
+      document.getElementById("galleryUpload").onchange = event => void uploadGalleryFiles(event.target.files);
+      document.getElementById("galleryManageAlbums").onclick = () => void manageGalleryAlbums();
+      document.getElementById("galleryChangePassword").onclick = () => void openGalleryPasswordForm();
+      document.getElementById("galleryDeleteSelected")?.addEventListener("click", () => void deleteSelectedGalleryItems());
+      view.querySelectorAll("[data-gallery-view]").forEach(button => button.onclick = () => { galleryViewMode = button.dataset.galleryView; void drawGallery(); });
+      view.querySelectorAll("[data-gallery-select]").forEach(input => input.onchange = () => {
+        if (input.checked) gallerySelection.add(input.dataset.gallerySelect);
+        else gallerySelection.delete(input.dataset.gallerySelect);
+        void drawGallery();
+      });
+      view.querySelectorAll("[data-gallery-open]").forEach(button => button.onclick = () => void showGalleryDetail(button.dataset.galleryOpen));
+      view.querySelectorAll("[data-gallery-favorite]").forEach(button => button.onclick = async () => {
+        try { await galleryService.toggleFavorite(button.dataset.galleryFavorite); await drawGallery(); await renderGalleryDashboard(); }
+        catch (error) { reportError(error); }
+      });
+      view.querySelectorAll("[data-gallery-albums]").forEach(button => button.onclick = () => void manageMediaAlbums(button.dataset.galleryAlbums));
+    } else {
+      document.getElementById("galleryCreateAlbum").onclick = () => void galleryAlbumNameForm("Buat album", "", async name => {
+        await galleryService.createAlbum(name); await drawGallery(); await renderGalleryDashboard();
+      });
+      view.querySelectorAll("[data-gallery-select-album]").forEach(button => button.onclick = () => {
+        gallerySelectedAlbum = button.dataset.gallerySelectAlbum;
+        galleryTab = "timeline";
+        void drawGallery();
+      });
+      view.querySelectorAll("[data-gallery-rename-album]").forEach(button => button.onclick = () => {
+        const album = galleryAlbums.find(item => item.id === button.dataset.galleryRenameAlbum);
+        if (album) void galleryAlbumNameForm("Ubah nama album", album.name, async name => {
+          await galleryService.renameAlbum(album.id, name); await drawGallery(); await renderGalleryDashboard();
+        });
+      });
+      view.querySelectorAll("[data-gallery-delete-album]").forEach(button => button.onclick = () => {
+        const album = galleryAlbums.find(item => item.id === button.dataset.galleryDeleteAlbum);
+        if (album && confirm(`Hapus album “${album.name}”? File medianya tetap tersimpan di Galeri.`)) {
+          void galleryService.deleteAlbum(album.id).then(async () => { await drawGallery(); await renderGalleryDashboard(); }).catch(reportError);
+        }
+      });
+    }
+  } catch (error) {
+    reportError(error);
+    view.innerHTML = `<section class="card error-state"><h2>Galeri tidak dapat dimuat</h2><p>${esc(error?.message || "")}</p><button class="secondary" id="galleryRetry">Coba lagi</button></section>`;
+    document.getElementById("galleryRetry").onclick = () => void drawGallery();
+  }
+}
+
+let galleryTab = "timeline";
+let galleryFavoritesOnly = false;
+let gallerySelectedAlbum = "";
+let galleryPendingMediaId = "";
+
+async function uploadGalleryFiles(fileList) {
+  const files = [...(fileList || [])];
+  if (!files.length) return;
+  const input = document.getElementById("galleryUpload");
+  if (input) input.disabled = true;
+  let saved = 0;
+  const failures = [];
+  for (const file of files) {
+    try {
+      await galleryService.upload(file);
+      saved++;
+    } catch (error) {
+      failures.push(`${file.name}: ${error.message}`);
+    }
+  }
+  if (input) input.value = "";
+  if (failures.length) {
+    console.error("Sebagian unggahan Galeri gagal", failures);
+    toast(`${saved} berhasil; ${failures.length} gagal. ${failures[0]}`);
+  } else toast(`${saved} media dienkripsi dan disimpan.`);
+  try { await drawGallery(); await renderGalleryDashboard(); }
+  catch (error) { reportError(error); }
+}
+
+async function showGalleryDetail(mediaId) {
+  try {
+    const item = galleryItems.find(row => row.id === mediaId) || (await galleryService.list()).find(row => row.id === mediaId);
+    if (!item) throw new Error("Media Galeri tidak ditemukan.");
+    const preview = await galleryService.preview(mediaId);
+    const url = URL.createObjectURL(preview.blob);
+    galleryUrls.push(url);
+    const isImage = preview.mimeType.startsWith("image/");
+    document.getElementById("modalTitle").textContent = preview.name;
+    document.getElementById("modalBody").innerHTML = `<div class="gallery-detail">
+      <div class="gallery-preview-stage" id="galleryPreviewStage">
+        ${isImage ? `<img src="${esc(url)}" alt="${esc(preview.name)}">` : `<video src="${esc(url)}" controls playsinline preload="metadata"></video>`}
+      </div>
+      <button class="secondary" id="galleryFullscreen">Tampilkan layar penuh</button>
+      <div class="gallery-detail-metadata"><strong>${esc(preview.name)}</strong><span>${esc(preview.mimeType)}</span><span>${formatGalleryBytes(preview.size)}</span><span>${esc(formatDocumentDate(preview.date))}</span></div>
+      <div class="action-row"><button class="secondary" id="galleryDetailFavorite">${item.favorite ? "★ Hapus favorit" : "☆ Favorit"}</button><button class="secondary" id="galleryDetailAlbums">Atur album</button><button class="mini danger" id="galleryDetailDelete">Hapus permanen</button></div>
+    </div>`;
+    openModal();
+    document.getElementById("galleryFullscreen").onclick = async () => {
+      try {
+        const stage = document.getElementById("galleryPreviewStage");
+        if (stage?.requestFullscreen) await stage.requestFullscreen();
+        else toast("Layar penuh tidak didukung browser ini.");
+      } catch (error) { reportError(error); }
+    };
+    document.getElementById("galleryDetailFavorite").onclick = async () => {
+      try { await galleryService.toggleFavorite(mediaId); closeModal(); await drawGallery(); await renderGalleryDashboard(); }
+      catch (error) { reportError(error); }
+    };
+    document.getElementById("galleryDetailAlbums").onclick = () => void manageMediaAlbums(mediaId);
+    document.getElementById("galleryDetailDelete").onclick = () => {
+      if (!confirm(`Hapus permanen “${preview.name}” dari AKIRA LIFE? Media akan dihapus dari seluruh album.`)) return;
+      void galleryService.remove(mediaId).then(async () => {
+        gallerySelection.delete(mediaId); closeModal(); await drawGallery(); await renderGalleryDashboard(); toast("Media dihapus permanen.");
+      }).catch(reportError);
+    };
+  } catch (error) { reportError(error); }
+}
+
+async function galleryAlbumNameForm(title, value, onSave) {
+  document.getElementById("modalTitle").textContent = title;
+  document.getElementById("modalBody").innerHTML = `<form id="galleryAlbumNameForm"><div class="field"><label for="galleryAlbumName">Nama album</label><input id="galleryAlbumName" maxlength="100" required value="${esc(value)}"></div><div class="action-row"><button class="primary" type="submit">Simpan</button><button class="secondary" id="galleryAlbumCancel" type="button">Batal</button></div></form>`;
+  openModal();
+  document.getElementById("galleryAlbumCancel").onclick = closeModal;
+  document.getElementById("galleryAlbumNameForm").onsubmit = async event => {
+    event.preventDefault();
+    try { await onSave(document.getElementById("galleryAlbumName").value); closeModal(); }
+    catch (error) { reportError(error); }
+  };
+}
+
+async function manageGalleryAlbums() {
+  document.getElementById("modalTitle").textContent = "Kelola album";
+  document.getElementById("modalBody").innerHTML = `<div class="gallery-album-manager">
+    ${galleryAlbums.length ? galleryAlbums.map(album => `<div class="metadata-row"><span>${esc(album.name)} · ${album.mediaIds.length} media</span><span><button class="mini" data-gallery-manager-rename="${esc(album.id)}">Ubah</button><button class="mini danger" data-gallery-manager-delete="${esc(album.id)}">Hapus</button></span></div>`).join("") : '<p class="muted">Belum ada album.</p>'}
+    <button class="primary" id="galleryManagerCreate">＋ Buat album</button><button class="secondary" id="galleryManagerClose">Selesai</button>
+  </div>`;
+  openModal();
+  document.getElementById("galleryManagerCreate").onclick = () => void galleryAlbumNameForm("Buat album", "", async name => {
+    await galleryService.createAlbum(name); await refreshGallery(); await drawGallery(); await manageGalleryAlbums();
+  });
+  document.getElementById("galleryManagerClose").onclick = closeModal;
+  document.querySelectorAll("[data-gallery-manager-rename]").forEach(button => button.onclick = () => {
+    const album = galleryAlbums.find(item => item.id === button.dataset.galleryManagerRename);
+    if (album) void galleryAlbumNameForm("Ubah nama album", album.name, async name => {
+      await galleryService.renameAlbum(album.id, name); await refreshGallery(); await drawGallery(); await manageGalleryAlbums();
+    });
+  });
+  document.querySelectorAll("[data-gallery-manager-delete]").forEach(button => button.onclick = () => {
+    const album = galleryAlbums.find(item => item.id === button.dataset.galleryManagerDelete);
+    if (album && confirm(`Hapus album “${album.name}”? Media aslinya tetap ada.`)) {
+      void galleryService.deleteAlbum(album.id).then(async () => { await refreshGallery(); await drawGallery(); await manageGalleryAlbums(); }).catch(reportError);
+    }
+  });
+}
+
+async function manageMediaAlbums(mediaId) {
+  await refreshGallery();
+  const item = galleryItems.find(row => row.id === mediaId);
+  if (!item) return;
+  document.getElementById("modalTitle").textContent = "Album untuk media";
+  document.getElementById("modalBody").innerHTML = `<p class="muted">${esc(item.name)} · relasi album tidak menduplikasi file.</p>
+    ${galleryAlbums.length ? galleryAlbums.map(album => `<label class="gallery-album-check"><input type="checkbox" data-gallery-membership="${esc(album.id)}" ${album.mediaIds.includes(mediaId) ? "checked" : ""}>${esc(album.name)}</label>`).join("") : '<p class="muted">Buat album terlebih dahulu dari tab Album.</p>'}
+    <button class="primary" id="galleryMembershipSave">Simpan album</button><button class="secondary" id="galleryMembershipCancel">Batal</button>`;
+  openModal();
+  document.getElementById("galleryMembershipCancel").onclick = closeModal;
+  document.getElementById("galleryMembershipSave").onclick = async () => {
+    try {
+      for (const checkbox of document.querySelectorAll("[data-gallery-membership]")) {
+        const album = galleryAlbums.find(row => row.id === checkbox.dataset.galleryMembership);
+        const included = album?.mediaIds.includes(mediaId) || false;
+        if (checkbox.checked !== included) await galleryService.setAlbumMembership(mediaId, checkbox.dataset.galleryMembership, checkbox.checked);
+      }
+      closeModal(); await drawGallery();
+    } catch (error) { reportError(error); }
+  };
+}
+
+async function openGalleryPasswordForm() {
+  document.getElementById("modalTitle").textContent = "Ganti sandi Galeri";
+  document.getElementById("modalBody").innerHTML = `<form id="galleryPasswordChange">
+    <p class="muted">Seluruh media akan dienkripsi ulang dengan sandi baru. Jangan tutup aplikasi saat proses berlangsung.</p>
+    <div class="field"><label for="galleryNewPassword">Sandi baru</label><input id="galleryNewPassword" type="password" minlength="8" maxlength="64" autocomplete="new-password" required></div>
+    <div class="field"><label for="galleryNewPasswordConfirm">Ulangi sandi baru</label><input id="galleryNewPasswordConfirm" type="password" minlength="8" maxlength="64" autocomplete="new-password" required></div>
+    <button class="primary" type="submit">Ganti sandi dan enkripsi ulang</button>
+  </form>`;
+  openModal();
+  document.getElementById("galleryPasswordChange").onsubmit = async event => {
+    event.preventDefault();
+    const password = document.getElementById("galleryNewPassword").value;
+    if (password !== document.getElementById("galleryNewPasswordConfirm").value) { toast("Sandi tidak cocok."); return; }
+    try {
+      await galleryService.changePassword(password);
+      closeModal(); toast("Sandi Galeri diperbarui dan media dienkripsi ulang."); await drawGallery();
+    } catch (error) { reportError(error); }
+  };
+}
+
+async function deleteSelectedGalleryItems() {
+  const selected = [...gallerySelection];
+  if (!selected.length || !confirm(`Hapus permanen ${selected.length} media terpilih dari Galeri?`)) return;
+  try {
+    const result = await galleryService.removeMany(selected);
+    result.deleted.forEach(id => gallerySelection.delete(id));
+    if (result.errors.length) {
+      console.error("Sebagian media Galeri gagal dihapus", result.errors);
+      toast(`${result.deleted.length} berhasil dihapus; ${result.errors.length} gagal.`);
+    } else toast(`${result.deleted.length} media dihapus permanen.`);
+    await drawGallery(); await renderGalleryDashboard();
+  } catch (error) { reportError(error); }
+}
+
 async function openModule(name) {
   if (!isReady) return;
   if (!confirmNoteDiscard()) return;
+  if (activeModule === "Galeri" && name !== "Galeri") leaveGallery();
   try {
     if (name === PRIVATE_MODULE) {
       await openVault();
@@ -5057,6 +5470,7 @@ document.getElementById("modal").onclick = event => {
 
 document.getElementById("quickAdd").onclick = () => {
   if (!confirmNoteDiscard()) return;
+  leaveGallery();
   const options = MODULES.map(item => `<button class="profile-option" data-module="${esc(item[0])}">${item[1]} ${esc(item[0])}</button>`).join("");
   document.getElementById("modalTitle").textContent = "Tambah ke menu";
   document.getElementById("modalBody").innerHTML = `<div class="profile-grid">${options}</div>`;
@@ -5100,6 +5514,8 @@ document.getElementById("quickAdd").onclick = () => {
         void openStudio({ quickAdd: true });
       } else if (button.dataset.module === "Portofolio") {
         void openPortfolio({ newItem: true });
+      } else if (button.dataset.module === "Galeri") {
+        void openGallery();
       }
       else void editRecord(button.dataset.module);
     };
@@ -5143,6 +5559,7 @@ document.querySelector('[data-tab="profile"]').onclick = profile;
 
 function profile() {
   if (!confirmNoteDiscard()) return;
+  leaveGallery();
   clearContactListUrls();
   clearFamilyTreePhotoUrls();
   document.getElementById("main").classList.add("hidden");
@@ -5154,6 +5571,8 @@ function profile() {
       <button class="profile-option" id="themeToggle"><strong>☼ Tema</strong><small>Ganti Light / Dark Mode</small></button>
       <button class="profile-option" id="backupProfile"><strong>⇧ Backup terenkripsi</strong><small>Ekspor seluruh database dan media</small></button>
       <button class="profile-option" id="restoreProfile"><strong>↧ Pulihkan data</strong><small>Impor backup AKIRA LIFE atau JSON lama</small></button>
+      <button class="profile-option" id="backupUniversalProfile"><strong>⇧ Backup ZIP universal</strong><small>Arsip standar berisi JSON dan media asli</small></button>
+      <button class="profile-option" id="restoreUniversalProfile"><strong>↧ Pulihkan ZIP universal</strong><small>Validasi lalu pulihkan seluruh database</small></button>
       <button class="profile-option" id="editName"><strong>♙ Nama pengguna</strong><small>Atur sapaan beranda</small></button>
       <button class="profile-option" id="lockVault"><strong>▣ Kunci Personal Vault</strong><small>Kunci dan kosongkan data vault dari tampilan</small></button>
       <button class="profile-option" id="recoverVault"><strong>↻ Pulihkan akses Vault</strong><small>Ganti kata sandi menggunakan kunci pemulihan</small></button>
@@ -5174,6 +5593,8 @@ function profile() {
   };
   document.getElementById("backupProfile").onclick = backup;
   document.getElementById("restoreProfile").onclick = () => document.getElementById("restoreFile").click();
+  document.getElementById("backupUniversalProfile").onclick = () => void exportUniversalBackup();
+  document.getElementById("restoreUniversalProfile").onclick = () => document.getElementById("restoreZipFile").click();
   document.getElementById("editName").onclick = () => void customize();
   document.getElementById("lockVault").onclick = lockPersonalVault;
   document.getElementById("recoverVault").onclick = resetVaultPassword;
@@ -5273,12 +5694,86 @@ async function restore(event) {
   }
 }
 
+async function exportUniversalBackup() {
+  if (!universalBackupService) {
+    toast("Backup ZIP universal tidak tersedia.");
+    return;
+  }
+  if (!confirm("Backup ZIP universal tidak dienkripsi sebagai arsip. Semua dokumen dan media selain Gallery yang dienkripsi, serta data database, dapat dibaca siapa pun yang memiliki ZIP. Gallery akan didekripsi hanya untuk dimasukkan ke arsip. Lanjutkan?")) return;
+  try {
+    let galleryPassword = "";
+    const galleryStatus = await galleryService.securityStatus();
+    if (galleryStatus.configured) {
+      galleryPassword = await requestSecret("Buka Gallery untuk backup", "Sandi internal Gallery");
+      if (galleryPassword === null) return;
+    }
+
+    let vaultRecords;
+    const vaultStatus = await storage.vault.status();
+    if (vaultStatus.configured && !vaultStatus.unlocked) {
+      const passphrase = await requestSecret("Buka Personal Vault untuk backup", "Sandi Personal Vault");
+      if (passphrase === null) return;
+      await storage.vault.unlock(passphrase);
+    }
+    if (vaultStatus.configured && storage.vault.isUnlocked()) {
+      const readableVault = await storage.records.list(PRIVATE_MODULE);
+      if (readableVault.length && confirm("Sertakan database/personal-vault.json yang berisi data Personal Vault tanpa enkripsi? Batalkan untuk tetap menyimpan record Vault terenkripsi saja.")) {
+        vaultRecords = readableVault;
+      }
+    }
+    const { blob } = await universalBackupService.exportZip({ galleryPassword, vaultRecords });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    const now = new Date();
+    const stamp = `${now.toISOString().slice(0, 10)}_${now.toISOString().slice(11, 19).replaceAll(":", "-")}`;
+    anchor.href = url;
+    anchor.download = `AKIRA_LIFE_BACKUP_${stamp}.zip`;
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    toast("Backup ZIP universal dibuat dan diverifikasi.");
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function restoreUniversalBackup(event) {
+  const input = event.target;
+  const file = input.files[0];
+  if (!file) return;
+  try {
+    if (!universalBackupService) throw new Error("Restore ZIP universal tidak tersedia.");
+    const inspection = await universalBackupService.inspect(file);
+    let galleryPassword = "";
+    if (inspection.galleryPasswordRequired) {
+      galleryPassword = await requestSecret("Pulihkan media Gallery", "Sandi Gallery dari backup");
+      if (galleryPassword === null) return;
+    }
+    const prepared = await universalBackupService.prepareRestore(file, { galleryPassword });
+    const sensitiveMessage = inspection.containsDecryptedPersonalVault
+      ? " ZIP ini juga memiliki Personal Vault plaintext; perlakukan arsip sebagai data sangat sensitif."
+      : "";
+    if (!confirm(`ZIP tervalidasi berisi ${prepared.snapshot.media.length} media. Seluruh database dan media lokal saat ini akan diganti.${sensitiveMessage} Lanjutkan?`)) return;
+    leaveGallery();
+    await storage.backup.restore(prepared.snapshot);
+    await reloadState();
+    toast("ZIP universal berhasil dipulihkan dan Gallery dienkripsi kembali.");
+  } catch (error) {
+    reportError(error);
+  } finally {
+    input.value = "";
+  }
+}
+
 document.getElementById("backupBtn").onclick = backup;
 document.getElementById("restoreBtn").onclick = () => document.getElementById("restoreFile").click();
 document.getElementById("restoreFile").onchange = event => void restore(event);
+document.getElementById("backupZipBtn").onclick = () => void exportUniversalBackup();
+document.getElementById("restoreZipBtn").onclick = () => document.getElementById("restoreZipFile").click();
+document.getElementById("restoreZipFile").onchange = event => void restoreUniversalBackup(event);
 document.querySelector('[data-tab="activity"]').onclick = () => void openModule("Aktivitas");
 document.querySelector('[data-tab="search"]').onclick = () => {
   if (!confirmNoteDiscard()) return;
+  leaveGallery();
   clearContactListUrls();
   clearFamilyTreePhotoUrls();
   clearStudioUrls();
@@ -5312,6 +5807,8 @@ document.querySelector('[data-tab="search"]').onclick = () => {
     if (studioBrand) void openStudio({ brandId: studioBrand.dataset.globalStudioBrand });
     const portfolio = event.target.closest("[data-global-portfolio]");
     if (portfolio) void openPortfolio({ itemId: portfolio.dataset.globalPortfolio });
+    const galleryItem = event.target.closest("[data-global-gallery]");
+    if (galleryItem) void openGallery({ mediaId: galleryItem.dataset.globalGallery });
   };
   document.getElementById("globalSearch").oninput = async event => {
     const query = event.target.value;
@@ -5344,6 +5841,8 @@ document.querySelector('[data-tab="search"]').onclick = () => {
           ? `<button class="card global-search-document" data-global-studio-brand="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Brand / AKIRA Studio</small><p class="muted">${esc(item.body || "Buka workspace brand")}</p></button>`
         : item.store === "portfolioItems"
           ? `<button class="card global-search-document" data-global-portfolio="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Portofolio</small><p class="muted">${esc(item.body || "Buka detail karya")}</p></button>`
+        : item.store === "galleryMedia"
+          ? `<button class="card global-search-document" data-global-gallery="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Galeri (terkunci)</small><p class="muted">${esc(item.body || "Buka media Galeri")}</p></button>`
         : item.store === "payments"
           ? ""
         : `<article class="card"><strong>${esc(item.title)}</strong><small class="muted"> · ${esc(item.module || item.store)}</small><p class="muted">${esc(item.body || "")}</p></article>`
@@ -5363,6 +5862,7 @@ window.addEventListener("pagehide", () => {
   lockPersonalVault(false);
   clearStudioUrls();
   clearPortfolioUrls();
+  leaveGallery();
 });
 start();
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {

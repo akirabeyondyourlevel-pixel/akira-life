@@ -19,6 +19,18 @@ Kata sandi backup berbeda dari kata sandi Personal Vault. Kata sandi yang hilang
 
 JSON backup lama dapat diimpor untuk record generik/pengaturan/aktivitas saja. JSON tersebut plaintext, tidak membawa media dan bukan cadangan penuh.
 
+## Backup ZIP universal
+
+1. Pilih **Backup ZIP universal**. Aplikasi memperingatkan bahwa ZIP tidak dienkripsi; lindungi file dengan akses OS atau penyimpanan tepercaya.
+2. Jika Gallery memiliki sandi, masukkan sandinya agar file Gallery dapat didekripsi hanya untuk pembuatan ZIP. Jika Personal Vault terbuka, konfirmasi terpisah menawarkan ekspor plaintext; batalkan opsi itu untuk mempertahankan Vault hanya sebagai ciphertext.
+3. Arsip standar berisi `database/` JSON untuk setiap store, `database/media-index.json`, seluruh file di `media/`, `manifest.json` dengan SHA-256, `schema.json`, `README.txt`, dan `recovery-kit/`.
+4. Untuk restore, pilih **Pulihkan ZIP universal**. CRC ZIP, manifest, hash, ukuran, semua store, media, dan relasi diperiksa sebelum konfirmasi. Media Gallery kemudian dienkripsi ulang dengan sandi yang diminta dari arsip.
+5. Setelah konfirmasi, Core mengganti seluruh database dalam satu transaksi IndexedDB atomik. ZIP yang rusak atau salah sandi Gallery berhenti sebelum transaksi.
+
+ZIP universal dapat dibaca tanpa AKIRA LIFE; isinya tidak rahasia dan Gallery media di dalamnya plaintext. Restore mempertahankan ID dan relasi, lalu menyimpan ulang Gallery media terenkripsi. Personal Vault ciphertext tetap memerlukan sandi/recovery Vault; plaintext tambahan hanya ada jika pengguna secara eksplisit memilihnya.
+
+ZIP dibangun tanpa kompresi untuk menghindari dependency runtime luar. Format ZIP32 mempunyai batas 4 GiB dan operasi tetap tunduk pada memori browser; backup terenkripsi `.akirabackup` adalah pilihan untuk arsip rahasia.
+
 ## Personal Vault
 
 Kata sandi Vault membungkus DEK; recovery key acak ditampilkan satu kali saat Vault dibuat. Simpan recovery key offline dan jangan letakkan di repository atau bersama database browser. Jika kata sandi terlupa, gunakan **Pulihkan akses Vault** dan recovery key untuk menetapkan kata sandi baru.

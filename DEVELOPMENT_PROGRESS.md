@@ -1,6 +1,24 @@
 # AKIRA LIFE — Progres Pengembangan
 
-## Status saat ini: Modul 11 — Portfolio
+## Status saat ini: Modul 12 — Galeri Pribadi + Finalisasi
+
+- [x] Galeri memakai IndexedDB/Core `media`, `albums`, `settings`, dan storage estimate yang ada; tanpa database atau media store duplikat.
+- [x] Foto/video umum divalidasi lewat ekstensi, MIME, dan signature lalu disimpan sebagai Blob AES-256-GCM; kunci diturunkan khusus Galeri dengan PBKDF2-SHA-256 (600.000 iterasi), salt dan nonce acak.
+- [x] Sandi internal tidak disimpan; Galeri meminta sandi ketika dibuka, memiliki perubahan sandi dengan re-enkripsi seluruh media, dan mengunci saat pengguna keluar/navigasi/pagehide. Tidak ada biometrik.
+- [x] Timeline/grid/list, tanggal dan ukuran, filter/search/sort, favorit, seleksi massal, preview foto/video layar penuh, CRUD album, serta relasi satu media ke banyak album.
+- [x] Hapus dari album tidak menghapus file; hapus permanen adalah aksi terpisah dan menghapus relasi album sebelum Blob. Core melindungi media yang masih direferensikan.
+- [x] Dashboard menampilkan estimasi quota/penggunaan browser saat API tersedia, persentase penggunaan, ukuran media Galeri, dan peringatan kapasitas berdasarkan estimate nyata.
+- [x] ZIP universal standar mengarsipkan seluruh store JSON, Blob media, manifest SHA-256, schema, README, dan recovery kit; Gallery didekripsi hanya untuk ekspor ZIP.
+- [x] Restore ZIP memeriksa ZIP/CRC/hash/ukuran/path/store/relasi dan Gallery media sebelum meminta konfirmasi; Core menerapkan penggantian dalam transaksi atomik dan Gallery dienkripsi lagi.
+- [x] Personal Vault tetap berupa ciphertext secara default; ZIP plaintext Vault hanya dapat dimasukkan setelah konfirmasi eksplisit dan diperingatkan.
+- [x] Production build statis `dist/` dan workflow GitHub Pages disiapkan untuk branch `akira-life-development`; precache PWA diperluas.
+- [x] Suite regresi Modul 1–12: 25 test lulus, 0 gagal.
+- [x] Syntax check seluruh JavaScript aplikasi/test dan `git diff --check`: lulus.
+- [x] Production build statis: `npm run build` berhasil menghasilkan 27 aset.
+- [ ] Commit, push ke `akira-life-development`, dan verifikasi workflow serta URL GitHub Pages.
+- [x] Dokumentasi Recovery Kit, arsitektur, skema, backup/restore, progres, testing, dan changelog diperbarui.
+
+## Modul 11 — Portfolio
 
 - [x] Portfolio memakai store Core `portfolioItems`, kategori Core, dan Blob `media`; tidak menambah database, object store, atau sistem backup.
 - [x] CRUD karya dengan detail, kategori kustom, pencarian judul/deskripsi/kategori/tag, filter kategori/status/tanggal/favorit/pin, sorting, dan grid/list.
@@ -76,25 +94,18 @@
 - [x] Dokumentasi arsitektur, skema, testing, recovery, progres, dan changelog diperbarui.
 - [ ] Verifikasi pada browser native dan deployment GitHub Pages.
 
-## Belum selesai
+## Batasan dan langkah verifikasi tersisa
 
-- UI/form domain khusus Galeri masih memakai CRUD generik.
-- Global search yang menavigasikan hasil ke layar detail modul generik lain.
-- UI pengaturan folder/media yang lengkap, lokalisasi Inggris, dan konfigurasi dashboard lebih lanjut.
-- Uji install, quota, restart browser, migrasi nyata dari data localStorage, dan service worker pada Chrome/Android.
-- Verifikasi live GitHub Pages.
+- Commit/push dan workflow GitHub Pages masih menunggu penyelesaian; URL deployment belum diverifikasi.
+- Lingkungan ini tidak menyediakan browser native. Install PWA Android, interaksi DOM nyata, kuota browser, restart browser, mode offline fisik, dan preview media pada Chrome/Android belum diuji.
+- ZIP universal menggunakan ZIP32 tanpa kompresi dan dibatasi memori browser; backup sangat besar dapat gagal tanpa mengubah database.
+- Pengingat Schedule tidak dijamin saat browser ditutup; tanpa backend/push, pengingat hanya berfungsi saat aplikasi berjalan.
+- Modul lain tetap memiliki backlog penyempurnaan UI, aksesibilitas, lokalisasi, dan alur detail hasil pencarian yang tidak termasuk finalisasi Modul 12.
 
-## Urutan tahap lanjutan
-
-1. Uji Core System pada browser HTTPS/localhost nyata, termasuk restore gagal dan migrasi dari profil lama.
-2. Implementasikan Galeri menggunakan API Core.
-3. Selesaikan navigasi detail modul generik lain, pengaturan, bahasa, dan aksesibilitas.
-4. Jalankan regression test seluruh modul, install/offline/update PWA, dan uji GitHub Pages pada subpath.
-
-## Hasil validasi Core System
+## Hasil validasi sebelumnya — sebelum Modul 12
 
 - Syntax check seluruh JavaScript aplikasi dan test, termasuk `studio.js`: lulus.
-- `npm test`: 22 test lulus, 0 gagal (Core, Vault, Documents, Contacts, Family Tree, Debt, Receivables, Calculator, Notes, Schedule, Studio, Portfolio, dan PWA).
+- `npm test`: 22 test lulus, 0 gagal hingga Modul 11; validasi Modul 12 belum dijalankan.
 - `git diff --check`: lulus.
 - `npm install`: 0 vulnerability dilaporkan.
 - `fake-indexeddb` menguji API IndexedDB tetapi bukan implementasi browser native. Tidak ada Chromium/Firefox di lingkungan ini, sehingga pengujian UI/browser, persistence lintas proses browser, quota native, installability, dan deployment belum dilakukan. Rincian ada di [TESTING.md](./TESTING.md).
@@ -144,3 +155,10 @@
 - `node --test tests/schedule.test.js`: 1 test lulus, 0 gagal; suite regresi penuh `npm test`: 20 lulus, 0 gagal.
 - Cakupan mencakup kalender bulanan/navigasi, CRUD, recurrence, filter/search/sort, status per occurrence, deteksi bentrok, pengingat dan fallback izin, persistence, serta backup/restore.
 - Browser UI/native dan jaminan pengingat saat aplikasi ditutup tidak diuji/tidak dijamin; lihat batasan di [TESTING.md](./TESTING.md).
+
+## Validasi Modul 12 — Galeri dan finalisasi
+
+- `npm test`: 25 test lulus, 0 gagal; termasuk Gallery, ZIP universal, PWA, dan regresi Modul 1–11.
+- Cakupan baru: enkripsi AES-GCM/PBKDF2 media Gallery, lock/unlock dan ganti sandi, album multi-relasi, penghapusan, persistence, quota, ekspor ZIP, dekripsi media dalam arsip, validasi hash/CRC, restore atomik, dan pemulihan media Gallery terenkripsi.
+- Syntax check seluruh JavaScript aplikasi/test, `git diff --check`, dan `npm run build`: lulus; build menghasilkan 27 aset statis.
+- Pengujian browser native dan deploy GitHub Pages belum dilakukan; hasilnya tidak diklaim.

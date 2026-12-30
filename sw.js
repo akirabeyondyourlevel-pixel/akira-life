@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "akira-life-shell-";
-const CACHE_NAME = `${CACHE_PREFIX}v14`;
+const CACHE_NAME = `${CACHE_PREFIX}v15`;
 const APP_ROOT = new URL("./", self.registration.scope);
 const APP_INDEX = new URL("./index.html", APP_ROOT).href;
 const ASSETS = [
@@ -17,11 +17,18 @@ const ASSETS = [
   new URL("./schedule.js", APP_ROOT).href,
   new URL("./studio.js", APP_ROOT).href,
   new URL("./portfolio.js", APP_ROOT).href,
+  new URL("./gallery.js", APP_ROOT).href,
+  new URL("./universal-backup.js", APP_ROOT).href,
   new URL("./app.js", APP_ROOT).href,
   new URL("./manifest.webmanifest", APP_ROOT).href,
   new URL("./icon-192.png", APP_ROOT).href,
   new URL("./icon-512.png", APP_ROOT).href,
-  new URL("./landscape.svg", APP_ROOT).href
+  new URL("./landscape.svg", APP_ROOT).href,
+  new URL("./README.md", APP_ROOT).href,
+  new URL("./ARCHITECTURE.md", APP_ROOT).href,
+  new URL("./DATABASE_SCHEMA.md", APP_ROOT).href,
+  new URL("./RECOVERY_GUIDE.md", APP_ROOT).href,
+  new URL("./RECOVERY_KIT.md", APP_ROOT).href
 ];
 
 self.addEventListener("install", event => {

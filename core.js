@@ -40,12 +40,17 @@
   const STORE_NAMES = Object.keys(STORE_DEFS);
   const ENTITY_STORES = STORE_NAMES.filter(name => !["records", "settings", "activity", "appMeta", "vaultMeta", "media"].includes(name));
   const PRIVATE_MODULE = "Data Pribadi";
+  const GALLERY_MEDIA_TYPES = new Set([
+    "image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/avif", "image/x-icon",
+    "video/mp4", "video/quicktime", "video/webm", "video/ogg"
+  ]);
   const MEDIA_REFERENCE_FIELDS = {
     documents: ["mediaId"],
     contacts: ["photoMediaId"],
     familyMembers: ["photoMediaId"],
     brands: ["logoMediaId"],
     portfolioItems: ["thumbnailMediaId", "mediaIds"],
+    albums: ["mediaIds"],
     brandAssets: ["mediaId"]
   };
 
@@ -866,6 +871,11 @@
       rowRequest.onsuccess = () => {
         if (!rowRequest.result) return;
         found = true;
+        if (storeName === "albums" && Array.isArray(rowRequest.result.mediaIds) && rowRequest.result.mediaIds.length) {
+          protectedError = new Error("Album masih memiliki relasi media. Hapus relasi album terlebih dahulu.");
+          try { transaction.abort(); } catch {}
+          return;
+        }
         for (const [dependentName, indexName] of dependentStores) {
           const dependentStore = transaction.objectStore(dependentName);
           const index = indexName ? dependentStore.index(indexName) : null;
@@ -908,7 +918,8 @@
       ownerId: metadata.ownerId || "",
       albumId: metadata.albumId || "",
       createdAt: metadata.createdAt || new Date().toISOString(),
-      updatedAt: new Date().toISOString()
+      updatedAt: new Date().toISOString(),
+      ...(metadata.gallery ? { gallery: metadata.gallery } : {})
     };
     if (Boolean(row.ownerStore) !== Boolean(row.ownerId)) throw new TypeError("Media harus memiliki ownerStore dan ownerId sekaligus.");
     if (row.ownerStore && !STORE_DEFS[row.ownerStore]) throw new TypeError("Media owner store tidak valid.");
@@ -1005,6 +1016,16 @@
         }
       }
     }
+    const galleryAlbums = await readAll("albums");
+    for (const item of await readAll("media")) {
+      if (!item.gallery || item.gallery.deleted) continue;
+      const albumNames = galleryAlbums.filter(album => (album.mediaIds || []).includes(item.id)).map(album => album.name);
+      const title = item.gallery.name || item.name || "Media";
+      const body = [item.gallery.originalMimeType, item.gallery.date, ...albumNames].filter(Boolean).join(" ");
+      if (`${title} ${body}`.toLocaleLowerCase().includes(term)) {
+        results.push({ id: item.id, store: "galleryMedia", module: "Galeri", title, body });
+      }
+    }
     return results;
   }
 
@@ -1090,6 +1111,22 @@
           !Number.isSafeInteger(item.size) || item.size < 0 || !(item.blob instanceof Blob) || item.blob.size !== item.size ||
           typeof item.mimeType !== "string" || Boolean(item.ownerStore) !== Boolean(item.ownerId)) {
         throw new BackupFormatError("Metadata atau isi file media tidak valid.");
+      }
+      if (item.gallery !== undefined) {
+        const gallery = item.gallery;
+        try {
+          if (!isPlainObject(gallery) || gallery.encrypted !== true || gallery.version !== 1 ||
+              typeof gallery.name !== "string" || !gallery.name || gallery.name.length > 240 ||
+              !GALLERY_MEDIA_TYPES.has(gallery.originalMimeType) || !Number.isSafeInteger(gallery.originalSize) ||
+              gallery.originalSize < 12 || typeof gallery.date !== "string" ||
+              !/^\d{4}-\d{2}-\d{2}$/.test(gallery.date) || typeof gallery.favorite !== "boolean" ||
+              fromBase64(gallery.iv).length !== 12 || item.mimeType !== "application/octet-stream" ||
+              item.size !== gallery.originalSize + 16) {
+            throw new Error("Gallery metadata invalid");
+          }
+        } catch (error) {
+          throw new BackupFormatError(`Metadata media Galeri ${item.id} tidak valid.`, error);
+        }
       }
       mediaIds.add(item.id);
       if (item.ownerStore && item.ownerStore !== "records" && !ENTITY_STORES.includes(item.ownerStore)) {
@@ -1412,6 +1449,8 @@
     },
     backup: {
       create: createEncryptedBackup,
+      snapshot: createSnapshot,
+      validateSnapshot,
       prepareRestore: decryptBackup,
       restore: restoreSnapshot,
       prepareLegacyRestore,

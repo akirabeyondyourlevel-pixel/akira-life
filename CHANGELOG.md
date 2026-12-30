@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — Modul 12: Gallery, universal backup, dan deployment
+
+- Implementasikan Gallery privat dengan sandi internal alfanumerik, PBKDF2-SHA-256 dan AES-256-GCM terpisah dari Personal Vault; Blob foto/video terenkripsi, kunci dilupakan saat meninggalkan modul, dan media dapat di-re-encrypt saat sandi diganti.
+- Tambahkan timeline, pencarian, sorting, grid/list, favorit, seleksi massal, preview foto/video layar penuh, CRUD album, membership media multi-album tanpa duplikasi, dan pemisahan hapus relasi vs hapus permanen.
+- Tampilkan storage usage/quota browser dan total media Galeri; validasi file signature dan tangani quota/error tanpa mengubah file tersimpan sebelumnya.
+- Tambahkan ekspor/import ZIP universal standar yang mencakup store JSON, semua Blob asli, Gallery plaintext di arsip, media index, manifest SHA-256, schema, README, dan recovery kit; validasi ZIP/integritas/relasi sebelum restore atomik.
+- Personal Vault tetap terenkripsi pada ZIP secara default; plaintext hanya ditambahkan dengan konfirmasi khusus. ZIP universal tidak dienkripsi; `.akirabackup` tetap tersedia.
+- Perluas Core untuk validasi relasi album-media dan metadata Gallery; tidak menambah database/object store atau mengubah versi DB.
+- Tambahkan production build statis dan GitHub Pages workflow untuk branch `akira-life-development`; precache Gallery, ZIP backup, dan dokumentasi.
+- Tambahkan pengujian fokus Gallery, ZIP universal, recovery dan PWA. Regresi lengkap lulus (25/25), pemeriksaan sintaks dan whitespace lulus, dan production build menghasilkan 27 aset.
+- Perbaiki factory universal backup agar tersedia sinkron bagi UI; validasi test kini memastikan layanan ZIP dapat dipanggil langsung saat aplikasi berjalan.
+- Push dan verifikasi deployment GitHub Pages dilakukan setelah commit; browser native belum tersedia untuk validasi perangkat.
+
 ## Unreleased — Modul 11: Portfolio
 
 - Implementasikan CRUD karya dengan detail, deskripsi, tanggal, status, kategori yang dapat dikelola, tag, favorit/pin, filter, pencarian, sorting, dan tampilan grid/daftar.
