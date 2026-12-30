@@ -16,7 +16,7 @@
 - [x] Syntax check seluruh JavaScript aplikasi/test dan `git diff --check`: lulus.
 - [x] Production build statis: `npm run build` berhasil menghasilkan 27 aset.
 - [x] Commit `efe0cbc` dipush ke `akira-life-development`; workflow build/test berhasil.
-- [ ] Deploy ditolak oleh proteksi environment `github-pages` karena branch development belum diizinkan. Penambahan branch melalui API mendapat HTTP 403; pemilik repo perlu mengizinkan branch ini pada Settings → Environments → `github-pages` → Deployment branches, lalu rerun deploy.
+- [x] Deployment GitHub Pages berhasil pada workflow #18 (run ID `52863852506`) untuk commit `0c1adb5f04e2250370b330f1515b1daa808b5f96`; job build, 28 regression test, static build, upload artifact, dan deploy semuanya sukses.
 - [x] Dokumentasi Recovery Kit, arsitektur, skema, backup/restore, progres, testing, dan changelog diperbarui.
 
 ## Modul 11 — Portfolio
@@ -93,11 +93,12 @@
 - [x] Schedule terhubung ke dashboard, quick-add, global search, backup/restore Core, dan precache PWA.
 - [x] Suite regresi seluruh modul setelah Schedule lulus pada validasi Modul 10.
 - [x] Dokumentasi arsitektur, skema, testing, recovery, progres, dan changelog diperbarui.
-- [ ] Verifikasi pada browser native dan deployment GitHub Pages.
+- [x] Workflow #18 berhasil membangun dan men-deploy branch `akira-life-development` ke GitHub Pages.
+- [ ] Verifikasi visual/interaksi pada browser native Android/Chrome dan pemeriksaan langsung konten URL Pages terhadap commit terbaru.
 
 ## Batasan dan langkah verifikasi tersisa
 
-- Workflow test/build berhasil pada GitHub Actions, tetapi deploy belum berhasil karena kebijakan branch environment; HTTP 200 pada URL adalah deployment lama dari `main`, bukan bukti rilis commit ini.
+- Workflow #18 telah sukses pada build dan deploy GitHub Pages untuk commit `0c1adb5f04e2250370b330f1515b1daa808b5f96`. Akses langsung URL Pages dari alat pemeriksaan belum berhasil, sehingga konten yang disajikan belum dapat dicocokkan secara independen dengan commit tersebut.
 - Lingkungan ini tidak menyediakan browser native. Install PWA Android, interaksi DOM nyata, kuota browser, restart browser, mode offline fisik, dan preview media pada Chrome/Android belum diuji.
 - ZIP universal menggunakan ZIP32 tanpa kompresi dan dibatasi memori browser; backup sangat besar dapat gagal tanpa mengubah database.
 - Pengingat Schedule tidak dijamin saat browser ditutup; tanpa backend/push, pengingat hanya berfungsi saat aplikasi berjalan.
@@ -162,4 +163,4 @@
 - `npm test`: 25 test lulus, 0 gagal; termasuk Gallery, ZIP universal, PWA, dan regresi Modul 1–11.
 - Cakupan baru: enkripsi AES-GCM/PBKDF2 media Gallery, lock/unlock dan ganti sandi, album multi-relasi, penghapusan, persistence, quota, ekspor ZIP, dekripsi media dalam arsip, validasi hash/CRC, restore atomik, dan pemulihan media Gallery terenkripsi.
 - Syntax check seluruh JavaScript aplikasi/test, `git diff --check`, dan `npm run build`: lulus; build menghasilkan 27 aset statis.
-- Pengujian browser native dan deploy GitHub Pages belum dilakukan; hasilnya tidak diklaim.
+- Deploy GitHub Pages telah dikonfirmasi sukses oleh job `deploy` pada workflow #18. Pengujian browser native/Android dan pemeriksaan langsung URL terhadap commit terbaru masih belum dilakukan.
