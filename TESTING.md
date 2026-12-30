@@ -14,6 +14,7 @@ node --check debts.js
 node --check receivables.js
 node --check calculator.js
 node --check notes.js
+node --check schedule.js
 node --check app.js
 node --check sw.js
 ```
@@ -46,11 +47,13 @@ node --check sw.js
 
 `tests/notes.test.js` menguji CRUD, pelestarian isi multiline, kategori/folder dan perlindungan relasi, pencarian, filter, sorting, pin/favorit, validasi, perubahan draft tersimpan/kotor, pencarian Core global, persistence setelah reopen, serta backup/restore.
 
+`tests/schedule.test.js` menguji CRUD/edit/delete, kalender 42 hari dan navigasi bulan, recurrence harian/mingguan/bulanan/tahunan/interval khusus, filter tanggal/kategori/status, pencarian, urutan waktu/terbaru/terlama, status selesai per occurrence, deteksi bentrok, jendela pengingat, mode notifikasi/fallback dan permintaan izin eksplisit, persistence, serta backup/restore.
+
 `tests/pwa.test.js` memeriksa URL manifest/aset pada subpath GitHub Pages dan mensimulasikan install/activate/fallback navigasi service worker.
 
 ## Hasil terakhir
 
-Node.js v24.22.2: **19 test lulus, 0 gagal** untuk Core, Vault, Documents, Contacts, Family Tree, Debt, Receivables, Calculator, Notes, dan PWA. Syntax check seluruh skrip aplikasi/test serta `git diff --check` lulus. Instalasi dependency dev sebelumnya melaporkan 0 vulnerability.
+Node.js v24.22.2: **20 test lulus, 0 gagal** untuk Core, Vault, Documents, Contacts, Family Tree, Debt, Receivables, Calculator, Notes, Schedule, dan PWA. Syntax check seluruh skrip aplikasi/test serta `git diff --check` lulus. Instalasi dependency dev sebelumnya melaporkan 0 vulnerability.
 
 ## Batas pengujian
 

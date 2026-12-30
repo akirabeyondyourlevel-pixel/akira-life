@@ -31,6 +31,10 @@
         <button data-open="Utang"><strong id="debtCount">0</strong><span>Tagihan</span></button>
       </div>
     </section>
+    <section class="card schedule-dashboard" id="scheduleDashboard" aria-live="polite">
+      <div class="section-head"><h2>Jadwal mendatang</h2></div>
+      <p class="muted">Memuat agenda lokal…</p>
+    </section>
     <section class="card debt-dashboard" id="debtDashboard" aria-live="polite">
       <div class="section-head"><h2>Ringkasan Utang</h2></div>
       <p class="muted">Memuat ringkasan utang lokal…</p>
@@ -59,6 +63,7 @@
     </section>
   </main>
   <section id="view" class="view hidden"></section>
+  <aside id="scheduleReminderTray" class="schedule-reminder-tray hidden" aria-live="assertive"></aside>
   <nav class="bottom-nav">
     <button class="nav-item active" data-tab="home"><span>⌂</span><small>Beranda</small></button>
     <button class="nav-item" data-tab="activity"><span>◷</span><small>Aktivitas</small></button>
@@ -78,6 +83,7 @@
 <script src="./receivables.js"></script>
 <script src="./calculator.js"></script>
 <script src="./notes.js"></script>
+<script src="./schedule.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

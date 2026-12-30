@@ -14,6 +14,7 @@ const debtsService = globalThis.AkiraDebts && storage ? globalThis.AkiraDebts.cr
 const receivablesService = globalThis.AkiraReceivables && storage ? globalThis.AkiraReceivables.create(storage) : null;
 const calculatorService = globalThis.AkiraCalculator && storage ? globalThis.AkiraCalculator.create(storage) : null;
 const notesService = globalThis.AkiraNotes && storage ? globalThis.AkiraNotes.create(storage) : null;
+const scheduleService = globalThis.AkiraSchedule && storage ? globalThis.AkiraSchedule.create(storage) : null;
 const LEDGER_CONFIGS = {
   debt: { service: debtsService, title: "Utang", personField: "lenderName", dateField: "loanDate", partyLabel: "Pemberi pinjaman", amountLabel: "Jumlah utang awal", startDateLabel: "Tanggal pinjaman", startDateHelp: "Tanggal pinjaman", dashboardId: "debtDashboard", idOption: "debtId" },
   receivable: { service: receivablesService, title: "Piutang", personField: "borrowerName", dateField: "lentDate", partyLabel: "Peminjam", amountLabel: "Nominal awal", startDateLabel: "Tanggal uang dipinjamkan", dashboardId: "receivableDashboard" }
@@ -67,6 +68,15 @@ let noteSortBy = "updatedAt";
 let noteSortDirection = "desc";
 let noteEditorState = null;
 let noteDashboardRevision = 0;
+let scheduleCategories = [];
+let scheduleCalendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+let scheduleSelectedDate = scheduleDateKey(new Date());
+let scheduleTab = "calendar";
+let scheduleDashboardRevision = 0;
+let scheduleReminderNotices = [];
+let scheduleReminderChecking = false;
+let scheduleReminderMonitorStarted = false;
+const scheduleReminderSeen = new Set();
 let booting = false;
 let isReady = false;
 
@@ -126,8 +136,8 @@ function renderHome() {
   });
 
   const today = new Date().toISOString().slice(0, 10);
-  document.getElementById("scheduleCount").textContent = (db.records.Jadwal || []).filter(row => row.date === today).length;
-  document.getElementById("reminderCount").textContent = (db.records.Pengingat || []).filter(row => row.date === today).length;
+  document.getElementById("scheduleCount").textContent = "…";
+  document.getElementById("reminderCount").textContent = "…";
   document.getElementById("debtCount").textContent = "…";
   const recent = allRecords().sort((a, b) => b.created - a.created).slice(0, 4);
   document.getElementById("recentList").innerHTML = recent.length
@@ -136,6 +146,7 @@ function renderHome() {
   void renderDebtDashboard();
   void renderReceivableDashboard();
   void renderNotesDashboard();
+  void renderScheduleDashboard();
 }
 
 function formatRupiah(value) {
@@ -448,7 +459,9 @@ async function initialize() {
 }
 
 function start() {
-  void initialize();
+  void initialize().then(() => {
+    if (isReady) startScheduleReminderMonitor();
+  });
 }
 
 function showHome() {
@@ -2762,6 +2775,622 @@ async function renderCalculatorHistory(panel) {
   }
 }
 
+function scheduleDateKey(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function scheduleAddDays(dateKey, days) {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  const date = new Date(year, month - 1, day, 12);
+  date.setDate(date.getDate() + days);
+  return scheduleDateKey(date);
+}
+
+function scheduleDateLabel(dateKey, options = {}) {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  const date = new Date(year, month - 1, day, 12);
+  return new Intl.DateTimeFormat("id-ID", {
+    weekday: options.weekday ? "long" : undefined,
+    day: "numeric",
+    month: options.short ? "short" : "long",
+    year: options.year ? "numeric" : undefined
+  }).format(date);
+}
+
+function scheduleTimeLabel(value) {
+  const date = new Date(value);
+  return Number.isFinite(date.getTime())
+    ? new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit" }).format(date)
+    : "Waktu tidak tersedia";
+}
+
+function scheduleMonthLabel(date) {
+  return new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric" }).format(date);
+}
+
+async function renderScheduleDashboard() {
+  const container = document.getElementById("scheduleDashboard");
+  if (!container || !scheduleService) return;
+  const revision = ++scheduleDashboardRevision;
+  const today = scheduleDateKey(new Date());
+  try {
+    const [todayRows, upcoming] = await Promise.all([
+      scheduleService.list({ from: today, to: today, sortBy: "startAt" }),
+      scheduleService.list({ from: today, to: scheduleAddDays(today, 7), status: "upcoming", sortBy: "startAt" })
+    ]);
+    if (revision !== scheduleDashboardRevision || !document.getElementById("scheduleDashboard")) return;
+    document.getElementById("scheduleCount").textContent = String(todayRows.length);
+    document.getElementById("reminderCount").textContent = String(todayRows.filter(row => row.reminderMinutes > 0 && !row.completed).length);
+    container.innerHTML = `<div class="section-head"><h2>Jadwal mendatang</h2><button class="text-btn" data-schedule-dashboard-open>Lihat semua</button></div>
+      ${upcoming.length
+        ? `<div class="schedule-dashboard-list">${upcoming.slice(0, 4).map(row => `<button class="schedule-dashboard-item" data-schedule-dashboard-id="${esc(row.id)}" data-schedule-dashboard-date="${esc(row.occurrenceDate)}"><strong>${esc(row.title)}</strong><small>${scheduleDateLabel(row.occurrenceDate, { short: true })} · ${scheduleTimeLabel(row.startAt)}${row.categoryName ? ` · ${esc(row.categoryName)}` : ""}</small></button>`).join("")}</div>`
+        : '<p class="muted">Belum ada jadwal mendatang dalam 7 hari.</p>'}
+      <button class="secondary schedule-dashboard-add" data-schedule-dashboard-add>＋ Tambah jadwal</button>`;
+    container.onclick = event => {
+      if (!(event.target instanceof Element)) return;
+      const row = event.target.closest("[data-schedule-dashboard-id]");
+      if (row) void openSchedule({ scheduleId: row.dataset.scheduleDashboardId, date: row.dataset.scheduleDashboardDate });
+      if (event.target.closest("[data-schedule-dashboard-open]")) void openSchedule();
+      if (event.target.closest("[data-schedule-dashboard-add]")) void openSchedule({ newSchedule: true });
+    };
+  } catch (error) {
+    if (revision !== scheduleDashboardRevision) return;
+    reportError(error);
+    container.innerHTML = `<div class="section-head"><h2>Jadwal mendatang</h2></div><p class="error-state">Agenda tidak dapat dimuat. ${esc(error?.message || "")}</p><button class="secondary" data-schedule-dashboard-retry>Coba lagi</button>`;
+    container.querySelector("[data-schedule-dashboard-retry]").onclick = () => void renderScheduleDashboard();
+  }
+}
+
+function scheduleCategoryOptions(selected = "") {
+  return `<option value="">Tanpa kategori</option>${scheduleCategories.map(category =>
+    `<option value="${esc(category.id)}" ${category.id === selected ? "selected" : ""}>${esc(category.name)}</option>`
+  ).join("")}`;
+}
+
+function scheduleStatusValue() {
+  return document.getElementById("scheduleStatusFilter")?.value || "all";
+}
+
+function scheduleQueryOptions(from, to, sortBy = "startAt") {
+  const status = scheduleStatusValue();
+  return {
+    from,
+    to,
+    query: document.getElementById("scheduleSearch")?.value || "",
+    categoryId: document.getElementById("scheduleCategoryFilter")?.value || "",
+    status: status === "all" ? undefined : status,
+    sortBy
+  };
+}
+
+function scheduleEventMarkup(rows, emptyMessage) {
+  if (!rows.length) return `<div class="card empty-state"><span class="empty-state-icon">▦</span><strong>${esc(emptyMessage)}</strong><p>Jadwal yang sesuai akan muncul di sini.</p></div>`;
+  return `<div class="schedule-event-list">${rows.map(row => {
+    const color = scheduleService.COLORS[row.color] || scheduleService.COLORS.cream;
+    const recurring = row.repeat?.frequency && row.repeat.frequency !== "none";
+    return `<article class="card schedule-event-card ${row.completed ? "is-completed" : ""}" style="--schedule-accent:${color}">
+      <button class="schedule-event-main" data-schedule-action="detail" data-schedule-id="${esc(row.id)}" data-schedule-date="${esc(row.occurrenceDate)}">
+        <span class="schedule-event-accent" aria-hidden="true"></span><span class="schedule-event-content">
+          <strong>${esc(row.title)}</strong><span>${scheduleTimeLabel(row.startAt)}–${scheduleTimeLabel(row.endAt)}${row.location ? ` · ${esc(row.location)}` : ""}</span>
+          <small>${esc(row.categoryName || "Tanpa kategori")}${recurring ? " · Berulang" : ""}${row.completed ? " · Selesai" : ""}</small>
+        </span>
+      </button>
+      <button class="mini schedule-complete" data-schedule-action="complete" data-schedule-id="${esc(row.id)}" data-schedule-date="${esc(row.occurrenceDate)}" data-completed="${row.completed}" aria-label="${row.completed ? "Tandai belum selesai" : "Tandai selesai"}">${row.completed ? "↶ Belum selesai" : "✓ Selesai"}</button>
+    </article>`;
+  }).join("")}</div>`;
+}
+
+async function openSchedule(options = {}) {
+  if (!isReady) return;
+  if (!confirmNoteDiscard()) return;
+  try {
+    if (!scheduleService) throw new Error("Core System jadwal tidak tersedia.");
+    scheduleCategories = await scheduleService.categories();
+    const requestedSchedule = options.scheduleId ? await scheduleService.get(options.scheduleId) : null;
+    const selected = options.date || requestedSchedule?.date || scheduleDateKey(new Date());
+    scheduleSelectedDate = selected;
+    const [year, month] = selected.split("-").map(Number);
+    scheduleCalendarMonth = new Date(year, month - 1, 1);
+    scheduleTab = "calendar";
+    activeModule = "Jadwal";
+    clearContactListUrls();
+    clearFamilyTreePhotoUrls();
+    document.getElementById("main").classList.add("hidden");
+    const view = document.getElementById("view");
+    view.classList.remove("hidden");
+    document.querySelectorAll(".nav-item").forEach(button => button.classList.remove("active"));
+    view.innerHTML = `<div class="view-title"><button class="back" id="scheduleBack" aria-label="Kembali ke beranda">←</button><h1>Jadwal</h1></div>
+      <section class="schedule-notice" id="schedulePermissionNotice" role="status"></section>
+      <div class="schedule-toolbar">
+        <input class="searchbox" id="scheduleSearch" type="search" placeholder="Cari judul, deskripsi, lokasi, kategori…" aria-label="Cari jadwal">
+        <select class="searchbox" id="scheduleCategoryFilter" aria-label="Filter kategori"><option value="">Semua kategori</option>${scheduleCategories.map(category => `<option value="${esc(category.id)}">${esc(category.name)}</option>`).join("")}</select>
+        <select class="searchbox" id="scheduleStatusFilter" aria-label="Filter status"><option value="all">Semua status</option><option value="pending">Belum selesai</option><option value="completed">Selesai</option></select>
+        <label class="schedule-date-filter">Tanggal<input class="searchbox" id="scheduleDateFilter" type="date" value="${esc(scheduleSelectedDate)}"></label>
+      </div>
+      <div class="schedule-toolbar schedule-sort-toolbar">
+        <label class="sort-control">Urutkan<select class="searchbox" id="scheduleSort"><option value="startAt">Waktu terdekat</option><option value="createdNewest">Terbaru ditambahkan</option><option value="createdOldest">Terlama ditambahkan</option></select></label>
+        <button class="secondary" id="manageScheduleCategories">Kategori</button>
+        <button class="primary" id="newSchedule">＋ Jadwal baru</button>
+      </div>
+      <div class="schedule-tabs" role="tablist" aria-label="Tampilan jadwal">
+        <button type="button" role="tab" data-schedule-tab="calendar" aria-selected="true">Kalender & agenda</button>
+        <button type="button" role="tab" data-schedule-tab="upcoming" aria-selected="false">Mendatang</button>
+      </div>
+      <section id="scheduleCalendarPanel" class="schedule-calendar-panel">
+        <div class="schedule-month-nav"><button class="secondary" id="schedulePrevMonth" aria-label="Bulan sebelumnya">‹</button><h2 id="scheduleMonthTitle"></h2><button class="secondary" id="scheduleNextMonth" aria-label="Bulan berikutnya">›</button></div>
+        <div id="scheduleCalendar" aria-label="Kalender bulanan"></div>
+        <section class="schedule-agenda"><div class="section-head"><h2 id="scheduleAgendaTitle">Agenda harian</h2></div><div id="scheduleAgendaList" aria-live="polite"></div></section>
+      </section>
+      <section id="scheduleUpcomingPanel" class="schedule-upcoming-panel hidden"><div class="section-head"><h2>Agenda 30 hari</h2></div><div id="scheduleUpcomingList" aria-live="polite"></div></section>`;
+    document.getElementById("scheduleBack").onclick = showHome;
+    document.getElementById("scheduleSearch").oninput = () => void drawSchedulePage();
+    document.getElementById("scheduleCategoryFilter").onchange = () => void drawSchedulePage();
+    document.getElementById("scheduleStatusFilter").onchange = () => void drawSchedulePage();
+    document.getElementById("scheduleDateFilter").onchange = event => {
+      if (event.target.value) {
+        scheduleSelectedDate = event.target.value;
+        const [filterYear, filterMonth] = scheduleSelectedDate.split("-").map(Number);
+        scheduleCalendarMonth = new Date(filterYear, filterMonth - 1, 1);
+        void drawSchedulePage();
+      }
+    };
+    document.getElementById("scheduleSort").onchange = () => void drawSchedulePage();
+    document.getElementById("schedulePrevMonth").onclick = () => {
+      const shifted = scheduleService.shiftMonth(scheduleDateKey(scheduleCalendarMonth), -1).split("-").map(Number);
+      scheduleCalendarMonth = new Date(shifted[0], shifted[1] - 1, 1);
+      scheduleSelectedDate = scheduleDateKey(scheduleCalendarMonth);
+      document.getElementById("scheduleDateFilter").value = scheduleSelectedDate;
+      void drawSchedulePage();
+    };
+    document.getElementById("scheduleNextMonth").onclick = () => {
+      const shifted = scheduleService.shiftMonth(scheduleDateKey(scheduleCalendarMonth), 1).split("-").map(Number);
+      scheduleCalendarMonth = new Date(shifted[0], shifted[1] - 1, 1);
+      scheduleSelectedDate = scheduleDateKey(scheduleCalendarMonth);
+      document.getElementById("scheduleDateFilter").value = scheduleSelectedDate;
+      void drawSchedulePage();
+    };
+    view.querySelectorAll("[data-schedule-tab]").forEach(button => {
+      button.onclick = () => {
+        scheduleTab = button.dataset.scheduleTab;
+        view.querySelectorAll("[data-schedule-tab]").forEach(tab => {
+          const selected = tab.dataset.scheduleTab === scheduleTab;
+          tab.setAttribute("aria-selected", String(selected));
+          tab.classList.toggle("active", selected);
+        });
+        document.getElementById("scheduleCalendarPanel").classList.toggle("hidden", scheduleTab !== "calendar");
+        document.getElementById("scheduleUpcomingPanel").classList.toggle("hidden", scheduleTab !== "upcoming");
+      };
+    });
+    document.getElementById("newSchedule").onclick = () => void openScheduleForm();
+    document.getElementById("manageScheduleCategories").onclick = () => void manageScheduleCategories();
+    document.getElementById("scheduleCalendar").onclick = event => {
+      if (!(event.target instanceof Element)) return;
+      const day = event.target.closest("[data-schedule-date]");
+      if (!day) return;
+      scheduleSelectedDate = day.dataset.scheduleDate;
+      document.getElementById("scheduleDateFilter").value = scheduleSelectedDate;
+      void drawSchedulePage();
+    };
+    for (const id of ["scheduleAgendaList", "scheduleUpcomingList"]) {
+      document.getElementById(id).onclick = event => {
+        if (!(event.target instanceof Element)) return;
+        const button = event.target.closest("[data-schedule-action]");
+        if (!button) return;
+        void handleScheduleAction(button.dataset.scheduleAction, button.dataset.scheduleId, button.dataset.scheduleDate, button.dataset.completed === "true");
+      };
+    }
+    renderSchedulePermissionNotice();
+    await drawSchedulePage();
+    if (options.newSchedule) await openScheduleForm();
+    else if (options.scheduleId) await showScheduleDetail(options.scheduleId, selected);
+  } catch (error) {
+    reportError(error);
+    document.getElementById("main").classList.add("hidden");
+    const view = document.getElementById("view");
+    view.classList.remove("hidden");
+    view.innerHTML = `<div class="card error-state"><strong>Jadwal belum dapat dibuka</strong><p>${esc(error?.message || "Terjadi kesalahan saat membaca jadwal.")}</p><button class="primary" id="retrySchedule">Coba lagi</button></div>`;
+    document.getElementById("retrySchedule").onclick = () => void openSchedule(options);
+  }
+}
+
+async function drawSchedulePage() {
+  const calendar = document.getElementById("scheduleCalendar");
+  if (!calendar || !scheduleService) return;
+  const agendaList = document.getElementById("scheduleAgendaList");
+  const upcomingList = document.getElementById("scheduleUpcomingList");
+  agendaList.innerHTML = '<div class="card schedule-loading" role="status">Memuat agenda…</div>';
+  upcomingList.innerHTML = '<div class="card schedule-loading" role="status">Memuat jadwal mendatang…</div>';
+  try {
+    const year = scheduleCalendarMonth.getFullYear();
+    const month = scheduleCalendarMonth.getMonth();
+    const calendarDays = scheduleService.calendarGrid(year, month);
+    const gridStart = calendarDays[0].date;
+    const gridEnd = calendarDays.at(-1).date;
+    const options = scheduleQueryOptions(gridStart, gridEnd);
+    const monthRows = await scheduleService.list(options);
+    const selectedRows = monthRows.filter(row => row.occurrenceDate === scheduleSelectedDate);
+    const status = scheduleStatusValue();
+    const upcomingRows = await scheduleService.list({
+      ...scheduleQueryOptions(scheduleSelectedDate, scheduleAddDays(scheduleSelectedDate, 30), document.getElementById("scheduleSort")?.value || "startAt"),
+      status: status === "all" ? "upcoming" : status
+    });
+    const weekdayLabels = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
+    const rowsByDate = new Map();
+    for (const row of monthRows) {
+      const dayRows = rowsByDate.get(row.occurrenceDate) || [];
+      dayRows.push(row);
+      rowsByDate.set(row.occurrenceDate, dayRows);
+    }
+    const days = weekdayLabels.map(day => `<span class="schedule-weekday">${day}</span>`).join("") +
+      calendarDays.map(({ date, day, inMonth }) => {
+        const events = rowsByDate.get(date) || [];
+        return `<button type="button" class="schedule-calendar-day ${!inMonth ? "outside-month" : ""} ${date === scheduleSelectedDate ? "selected" : ""} ${date === scheduleDateKey(new Date()) ? "is-today" : ""} ${events.length ? "has-events" : ""}" data-schedule-date="${date}" aria-pressed="${date === scheduleSelectedDate}" aria-label="${esc(scheduleDateLabel(date, { weekday: true, year: true }))}${events.length ? `, ${events.length} agenda` : ""}">
+          <span>${day}</span>${events.length ? `<i aria-hidden="true">${Math.min(events.length, 9)}</i>` : ""}
+        </button>`;
+      }).join("");
+    calendar.innerHTML = `<div class="schedule-calendar-grid">${days}</div>`;
+    document.getElementById("scheduleMonthTitle").textContent = scheduleMonthLabel(scheduleCalendarMonth);
+    document.getElementById("scheduleAgendaTitle").textContent = `Agenda · ${scheduleDateLabel(scheduleSelectedDate, { weekday: true })}`;
+    agendaList.innerHTML = scheduleEventMarkup(selectedRows, "Tidak ada jadwal pada tanggal ini");
+    upcomingList.innerHTML = scheduleEventMarkup(upcomingRows, "Tidak ada jadwal mendatang");
+  } catch (error) {
+    reportError(error);
+    calendar.innerHTML = `<div class="card error-state"><strong>Kalender tidak dapat dimuat</strong><p>${esc(error?.message || "")}</p><button class="secondary" id="retrySchedulePage">Coba lagi</button></div>`;
+    agendaList.replaceChildren();
+    upcomingList.replaceChildren();
+    document.getElementById("retrySchedulePage").onclick = () => void drawSchedulePage();
+  }
+}
+
+function renderSchedulePermissionNotice() {
+  const notice = document.getElementById("schedulePermissionNotice");
+  if (!notice) return;
+  const available = typeof globalThis.Notification !== "undefined";
+  const permission = available ? globalThis.Notification.permission : "unsupported";
+  const message = permission === "granted"
+    ? "Notifikasi sistem diizinkan. Pengingat juga tersedia di dalam aplikasi."
+    : permission === "denied"
+      ? "Izin notifikasi ditolak; pengingat akan muncul di dalam aplikasi saat AKIRA LIFE berjalan."
+      : permission === "unsupported"
+        ? "Browser ini tidak mendukung notifikasi sistem; pengingat tersedia di dalam aplikasi saat AKIRA LIFE berjalan."
+        : "Notifikasi sistem belum diaktifkan. Pengingat di dalam aplikasi tetap tersedia.";
+  notice.innerHTML = `<div><strong>Pengingat</strong><p>${message}</p><small>Pengingat otomatis hanya diperiksa saat AKIRA LIFE berjalan. Browser dapat menunda timer dan tidak menjamin pengingat saat aplikasi atau browser ditutup.</small></div>
+    ${available && permission === "default" ? '<button type="button" class="secondary" id="requestScheduleNotification">Aktifkan notifikasi</button>' : ""}`;
+  const request = document.getElementById("requestScheduleNotification");
+  if (request) request.onclick = async () => {
+    try {
+      const result = await scheduleService.requestNotificationPermission(globalThis.Notification);
+      renderSchedulePermissionNotice();
+      toast(result === "granted" ? "Notifikasi diizinkan." : "Notifikasi tidak diizinkan; pengingat dalam aplikasi tetap aktif.");
+      if (result === "granted") void checkScheduleReminders();
+    } catch (error) {
+      reportError(error);
+      renderSchedulePermissionNotice();
+    }
+  };
+}
+
+async function openScheduleForm(scheduleId = "") {
+  try {
+    const old = scheduleId ? await scheduleService.get(scheduleId) : null;
+    if (scheduleId && !old) throw new Error("Jadwal yang akan diedit tidak ditemukan.");
+    const repeat = old?.repeat || { frequency: "none", interval: 1, unit: "days", until: "" };
+    const reminders = [0, 5, 10, 15, 30, 60, 1440];
+    const reminder = old?.reminderMinutes ?? 10;
+    const customReminder = !reminders.includes(reminder);
+    document.getElementById("modalTitle").textContent = old ? "Edit jadwal" : "Tambah jadwal";
+    document.getElementById("modalBody").innerHTML = `<form id="scheduleForm">
+      <div class="field"><label for="scheduleTitleInput">Judul</label><input id="scheduleTitleInput" maxlength="160" required value="${esc(old?.title || "")}" placeholder="Nama agenda"></div>
+      <div class="schedule-form-grid">
+        <div class="field"><label for="scheduleDateInput">Tanggal</label><input id="scheduleDateInput" type="date" required value="${esc(old?.date || scheduleSelectedDate)}"></div>
+        <div class="field"><label for="scheduleCategoryInput">Kategori</label><select id="scheduleCategoryInput">${scheduleCategoryOptions(old?.categoryId || "")}</select></div>
+        <div class="field"><label for="scheduleStartInput">Mulai</label><input id="scheduleStartInput" type="time" required value="${esc(old?.startTime || "09:00")}"></div>
+        <div class="field"><label for="scheduleEndInput">Selesai</label><input id="scheduleEndInput" type="time" required value="${esc(old?.endTime || "10:00")}"></div>
+      </div>
+      <div class="field"><label for="scheduleLocationInput">Lokasi (opsional)</label><input id="scheduleLocationInput" maxlength="200" value="${esc(old?.location || "")}" placeholder="Lokasi atau tautan"></div>
+      <div class="field"><label for="scheduleDescriptionInput">Deskripsi</label><textarea id="scheduleDescriptionInput" maxlength="10000" placeholder="Catatan agenda">${esc(old?.description || "")}</textarea></div>
+      <div class="schedule-form-grid">
+        <div class="field"><label for="scheduleColorInput">Warna / label</label><select id="scheduleColorInput">${Object.entries(scheduleService.COLORS).map(([key]) => `<option value="${key}" ${key === (old?.color || "cream") ? "selected" : ""}>${key === "cream" ? "Netral" : key === "terracotta" ? "Terracotta" : key === "sage" ? "Sage" : key === "blue" ? "Biru" : key === "lavender" ? "Lavender" : "Amber"}</option>`).join("")}</select></div>
+        <div class="field"><label for="scheduleRepeatInput">Pengulangan</label><select id="scheduleRepeatInput">
+          <option value="none" ${repeat.frequency === "none" ? "selected" : ""}>Tidak berulang</option><option value="daily" ${repeat.frequency === "daily" ? "selected" : ""}>Harian</option>
+          <option value="weekly" ${repeat.frequency === "weekly" ? "selected" : ""}>Mingguan</option><option value="monthly" ${repeat.frequency === "monthly" ? "selected" : ""}>Bulanan</option>
+          <option value="yearly" ${repeat.frequency === "yearly" ? "selected" : ""}>Tahunan</option><option value="custom" ${repeat.frequency === "custom" ? "selected" : ""}>Interval khusus</option>
+        </select></div>
+      </div>
+      <div class="schedule-repeat-custom ${repeat.frequency === "custom" ? "" : "hidden"}" id="scheduleRepeatCustom">
+        <div class="field"><label for="scheduleRepeatInterval">Setiap</label><input id="scheduleRepeatInterval" type="number" min="1" max="365" value="${esc(repeat.interval || 1)}" ${repeat.frequency === "custom" ? "required" : ""}></div>
+        <div class="field"><label for="scheduleRepeatUnit">Satuan</label><select id="scheduleRepeatUnit">${[["days", "hari"], ["weeks", "minggu"], ["months", "bulan"], ["years", "tahun"]].map(([value, label]) => `<option value="${value}" ${repeat.unit === value ? "selected" : ""}>${label}</option>`).join("")}</select></div>
+      </div>
+      <div class="field ${repeat.frequency === "none" ? "hidden" : ""}" id="scheduleRepeatEnd"><label for="scheduleRepeatUntil">Berulang sampai (opsional)</label><input id="scheduleRepeatUntil" type="date" value="${esc(repeat.until || old?.repeatUntil || "")}"><small class="muted">Kosongkan agar jadwal terus berulang.</small></div>
+      <div class="schedule-form-grid">
+        <div class="field"><label for="scheduleReminderInput">Pengingat sebelum jadwal</label><select id="scheduleReminderInput">
+          <option value="0" ${reminder === 0 ? "selected" : ""}>Tanpa pengingat</option><option value="5" ${reminder === 5 ? "selected" : ""}>5 menit</option>
+          <option value="10" ${reminder === 10 ? "selected" : ""}>10 menit</option><option value="15" ${reminder === 15 ? "selected" : ""}>15 menit</option>
+          <option value="30" ${reminder === 30 ? "selected" : ""}>30 menit</option><option value="60" ${reminder === 60 ? "selected" : ""}>1 jam</option>
+          <option value="1440" ${reminder === 1440 ? "selected" : ""}>1 hari</option><option value="custom" ${customReminder ? "selected" : ""}>Waktu khusus</option>
+        </select></div>
+        <div class="field ${customReminder ? "" : "hidden"}" id="scheduleCustomReminder"><label for="scheduleReminderCustomInput">Menit sebelumnya</label><input id="scheduleReminderCustomInput" type="number" min="1" max="10080" value="${customReminder ? reminder : 20}" ${customReminder ? "required" : ""}></div>
+      </div>
+      <p class="schedule-timezone-note">Waktu mengikuti zona perangkat saat ini: ${esc(Intl.DateTimeFormat().resolvedOptions().timeZone || "lokal")}.</p>
+      <div class="action-row"><button class="primary" type="submit">Simpan jadwal</button><button class="secondary" type="button" id="cancelScheduleForm">Batal</button></div>
+    </form>`;
+    openModal();
+    document.getElementById("cancelScheduleForm").onclick = closeModal;
+    document.getElementById("scheduleRepeatInput").onchange = event => {
+      document.getElementById("scheduleRepeatCustom").classList.toggle("hidden", event.target.value !== "custom");
+      document.getElementById("scheduleRepeatEnd").classList.toggle("hidden", event.target.value === "none");
+      document.getElementById("scheduleRepeatInterval").toggleAttribute("required", event.target.value === "custom");
+    };
+    document.getElementById("scheduleReminderInput").onchange = event => {
+      document.getElementById("scheduleCustomReminder").classList.toggle("hidden", event.target.value !== "custom");
+      document.getElementById("scheduleReminderCustomInput").toggleAttribute("required", event.target.value === "custom");
+    };
+    document.getElementById("scheduleForm").onsubmit = async event => {
+      event.preventDefault();
+      const submit = event.currentTarget.querySelector('[type="submit"]');
+      if (submit.disabled) return;
+      submit.disabled = true;
+      const repeatFrequency = document.getElementById("scheduleRepeatInput").value;
+      const reminderValue = document.getElementById("scheduleReminderInput").value;
+      const input = {
+        id: old?.id || "",
+        title: document.getElementById("scheduleTitleInput").value,
+        description: document.getElementById("scheduleDescriptionInput").value,
+        date: document.getElementById("scheduleDateInput").value,
+        startTime: document.getElementById("scheduleStartInput").value,
+        endTime: document.getElementById("scheduleEndInput").value,
+        categoryId: document.getElementById("scheduleCategoryInput").value,
+        location: document.getElementById("scheduleLocationInput").value,
+        color: document.getElementById("scheduleColorInput").value,
+        repeat: {
+          frequency: repeatFrequency,
+          interval: repeatFrequency === "custom" ? Number(document.getElementById("scheduleRepeatInterval").value) : 1,
+          unit: document.getElementById("scheduleRepeatUnit").value,
+          until: repeatFrequency === "none" ? "" : document.getElementById("scheduleRepeatUntil").value
+        },
+        reminderMinutes: reminderValue === "custom"
+          ? Number(document.getElementById("scheduleReminderCustomInput").value)
+          : Number(reminderValue)
+      };
+      try {
+        const conflicts = await scheduleService.findConflicts(input);
+        if (conflicts.length) {
+          const examples = conflicts.slice(0, 3).map(item => `${item.title} (${scheduleDateLabel(item.date, { short: true })}, ${scheduleTimeLabel(item.startAt)})`).join("; ");
+          const horizon = input.repeat.frequency !== "none" ? " dalam 12 bulan pertama" : "";
+          if (!confirm(`Jadwal ini bentrok dengan ${conflicts.length} agenda${horizon}: ${examples}. Tetap simpan?`)) return;
+        }
+        await scheduleService.save(input);
+        closeModal();
+        await drawSchedulePage();
+        void renderScheduleDashboard();
+        if (conflicts.length) toast("Jadwal disimpan meski ada bentrok.");
+        else toast(old ? "Jadwal diperbarui." : "Jadwal ditambahkan.");
+        void checkScheduleReminders();
+      } catch (error) {
+        reportError(error);
+      } finally {
+        submit.disabled = false;
+      }
+    };
+    document.getElementById("scheduleTitleInput").focus();
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function showScheduleDetail(scheduleId, date) {
+  try {
+    const schedule = await scheduleService.get(scheduleId);
+    if (!schedule) throw new Error("Jadwal tidak ditemukan.");
+    const occurrenceDate = date || schedule.date;
+    const occurrence = (await scheduleService.list({ from: occurrenceDate, to: occurrenceDate }))
+      .find(row => row.id === scheduleId && row.occurrenceDate === occurrenceDate);
+    if (!occurrence) throw new Error("Jadwal tidak ditemukan pada tanggal tersebut.");
+    const repeating = schedule.repeat?.frequency && schedule.repeat.frequency !== "none";
+    document.getElementById("modalTitle").textContent = schedule.title;
+    document.getElementById("modalBody").innerHTML = `<div class="schedule-detail">
+      <div><small>Tanggal</small><strong>${esc(scheduleDateLabel(occurrence.occurrenceDate, { weekday: true, year: true }))}</strong></div>
+      <div><small>Waktu perangkat</small><strong>${scheduleTimeLabel(occurrence.startAt)}–${scheduleTimeLabel(occurrence.endAt)} · ${esc(Intl.DateTimeFormat().resolvedOptions().timeZone || "lokal")}</strong></div>
+      <div><small>Kategori</small><strong>${esc(occurrence.categoryName || "Tanpa kategori")}</strong></div>
+      <div><small>Lokasi</small><strong>${esc(schedule.location || "Tidak ditentukan")}</strong></div>
+      <div><small>Status</small><strong>${occurrence.completed ? "Selesai" : "Belum selesai"}</strong></div>
+      <div><small>Pengingat</small><strong>${schedule.reminderMinutes ? `${schedule.reminderMinutes} menit sebelum` : "Tidak aktif"}</strong></div>
+      ${repeating ? `<div><small>Pengulangan</small><strong>${esc(schedule.repeat.frequency === "custom" ? `Setiap ${schedule.repeat.interval} ${schedule.repeat.unit}` : schedule.repeat.frequency)}${schedule.repeat.until ? ` sampai ${scheduleDateLabel(schedule.repeat.until)}` : " tanpa batas"}</strong></div>` : ""}
+      ${schedule.description ? `<div class="schedule-detail-description"><small>Deskripsi</small><p>${esc(schedule.description)}</p></div>` : ""}
+    </div><div class="action-row schedule-detail-actions">
+      <button class="primary" data-schedule-detail-action="edit" data-schedule-id="${esc(schedule.id)}">Edit</button>
+      <button class="secondary" data-schedule-detail-action="complete" data-schedule-id="${esc(schedule.id)}" data-schedule-date="${esc(occurrenceDate)}" data-completed="${occurrence.completed}">${occurrence.completed ? "Tandai belum selesai" : "Tandai selesai"}</button>
+      <button class="secondary danger" data-schedule-detail-action="delete" data-schedule-id="${esc(schedule.id)}">Hapus ${repeating ? "seri" : "jadwal"}</button>
+    </div>`;
+    openModal();
+    document.getElementById("modalBody").onclick = event => {
+      if (!(event.target instanceof Element)) return;
+      const button = event.target.closest("[data-schedule-detail-action]");
+      if (!button) return;
+      const { scheduleDetailAction: action } = button.dataset;
+      const id = button.dataset.scheduleId;
+      const eventDate = button.dataset.scheduleDate;
+      const completed = button.dataset.completed === "true";
+      closeModal();
+      if (action === "edit") void openScheduleForm(id);
+      else if (action === "delete") void deleteSchedule(id);
+      else void setScheduleCompletion(id, eventDate, !completed);
+    };
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function handleScheduleAction(action, scheduleId, date, completed) {
+  if (action === "detail") return showScheduleDetail(scheduleId, date);
+  if (action === "complete") return setScheduleCompletion(scheduleId, date, !completed);
+}
+
+async function setScheduleCompletion(scheduleId, date, completed) {
+  try {
+    await scheduleService.setCompleted(scheduleId, date, completed);
+    await drawSchedulePage();
+    void renderScheduleDashboard();
+    toast(completed ? "Jadwal ditandai selesai." : "Jadwal ditandai belum selesai.");
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function deleteSchedule(scheduleId) {
+  const schedule = await scheduleService.get(scheduleId);
+  if (!schedule || !confirm(`Hapus ${schedule.repeat?.frequency && schedule.repeat.frequency !== "none" ? "seluruh seri jadwal" : "jadwal"} “${schedule.title}”?`)) return;
+  try {
+    await scheduleService.delete(scheduleId);
+    await drawSchedulePage();
+    void renderScheduleDashboard();
+    toast("Jadwal dihapus.");
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function manageScheduleCategories() {
+  try {
+    scheduleCategories = await scheduleService.categories();
+    const items = scheduleCategories.map(category => `<div class="metadata-row"><span>${esc(category.name)}</span><span><button class="mini" data-schedule-category-rename="${esc(category.id)}">Ubah nama</button><button class="mini danger" data-schedule-category-delete="${esc(category.id)}">Hapus</button></span></div>`).join("") || '<p class="empty">Belum ada kategori.</p>';
+    document.getElementById("modalTitle").textContent = "Kategori jadwal";
+    document.getElementById("modalBody").innerHTML = `<section class="document-manager-section"><p class="muted">Kategori yang masih dipakai jadwal tidak dapat dihapus.</p>${items}
+      <form id="newScheduleCategory"><div class="field"><label for="newScheduleCategoryName">Kategori baru</label><input id="newScheduleCategoryName" maxlength="100" required></div><button class="secondary" type="submit">Tambah kategori</button></form></section>
+      <div class="action-row"><button class="primary" id="closeScheduleCategories">Selesai</button></div>`;
+    openModal();
+    document.getElementById("closeScheduleCategories").onclick = closeModal;
+    document.getElementById("newScheduleCategory").onsubmit = async event => {
+      event.preventDefault();
+      try {
+        await scheduleService.createCategory(document.getElementById("newScheduleCategoryName").value);
+        scheduleCategories = await scheduleService.categories();
+        await drawSchedulePage();
+        await manageScheduleCategories();
+        toast("Kategori jadwal dibuat.");
+      } catch (error) { reportError(error); }
+    };
+    document.getElementById("modalBody").onclick = event => {
+      if (!(event.target instanceof Element)) return;
+      const rename = event.target.closest("[data-schedule-category-rename]");
+      const remove = event.target.closest("[data-schedule-category-delete]");
+      if (rename) {
+        const category = scheduleCategories.find(item => item.id === rename.dataset.scheduleCategoryRename);
+        if (category) void scheduleCategoryNameForm(category, async name => {
+          await scheduleService.renameCategory(category.id, name);
+          scheduleCategories = await scheduleService.categories();
+          await drawSchedulePage();
+          await manageScheduleCategories();
+        });
+      }
+      if (remove) {
+        const category = scheduleCategories.find(item => item.id === remove.dataset.scheduleCategoryDelete);
+        if (category && confirm(`Hapus kategori “${category.name}”? Kategori yang masih digunakan tidak dapat dihapus.`)) {
+          void scheduleService.deleteCategory(category.id).then(async () => {
+            scheduleCategories = await scheduleService.categories();
+            await drawSchedulePage();
+            await manageScheduleCategories();
+          }).catch(reportError);
+        }
+      }
+    };
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function scheduleCategoryNameForm(category, onSave) {
+  document.getElementById("modalTitle").textContent = "Ubah nama kategori";
+  document.getElementById("modalBody").innerHTML = `<form id="scheduleCategoryNameForm"><div class="field"><label for="scheduleCategoryNameInput">Nama kategori</label><input id="scheduleCategoryNameInput" maxlength="100" required value="${esc(category.name)}"></div><div class="action-row"><button class="primary" type="submit">Simpan</button><button class="secondary" type="button" id="cancelScheduleCategoryName">Batal</button></div></form>`;
+  openModal();
+  document.getElementById("cancelScheduleCategoryName").onclick = closeModal;
+  document.getElementById("scheduleCategoryNameForm").onsubmit = async event => {
+    event.preventDefault();
+    try { await onSave(document.getElementById("scheduleCategoryNameInput").value); }
+    catch (error) { reportError(error); }
+  };
+}
+
+function renderScheduleReminderTray() {
+  const tray = document.getElementById("scheduleReminderTray");
+  if (!tray) return;
+  if (!scheduleReminderNotices.length) {
+    tray.classList.add("hidden");
+    tray.replaceChildren();
+    return;
+  }
+  tray.classList.remove("hidden");
+  tray.innerHTML = `<strong>Pengingat jadwal</strong>${scheduleReminderNotices.map(item => `<div class="schedule-reminder-item"><button data-schedule-reminder-open="${esc(item.id)}" data-schedule-reminder-date="${esc(item.date)}"><b>${esc(item.title)}</b><small>${scheduleTimeLabel(item.startAt)} · ${scheduleDateLabel(item.date, { short: true })}</small></button><button class="mini" data-schedule-reminder-dismiss="${esc(item.key)}" aria-label="Tutup pengingat">✕</button></div>`).join("")}`;
+  tray.onclick = event => {
+    if (!(event.target instanceof Element)) return;
+    const open = event.target.closest("[data-schedule-reminder-open]");
+    const dismiss = event.target.closest("[data-schedule-reminder-dismiss]");
+    if (open) void openSchedule({ scheduleId: open.dataset.scheduleReminderOpen, date: open.dataset.scheduleReminderDate });
+    if (dismiss) {
+      scheduleReminderNotices = scheduleReminderNotices.filter(item => item.key !== dismiss.dataset.scheduleReminderDismiss);
+      renderScheduleReminderTray();
+    }
+  };
+}
+
+async function checkScheduleReminders() {
+  if (!isReady || !scheduleService || scheduleReminderChecking) return;
+  scheduleReminderChecking = true;
+  try {
+    const now = new Date();
+    const today = scheduleDateKey(now);
+    const rows = await scheduleService.list({
+      from: today,
+      to: scheduleAddDays(today, 8),
+      status: "pending",
+      sortBy: "startAt"
+    });
+    for (const row of rows) {
+      if (!scheduleService.isReminderDue(row, row, now) || row.lastReminderKey === row.occurrenceKey || scheduleReminderSeen.has(row.occurrenceKey)) continue;
+      scheduleReminderSeen.add(row.occurrenceKey);
+      const notice = {
+        key: row.occurrenceKey,
+        id: row.id,
+        date: row.occurrenceDate,
+        title: row.title,
+        startAt: row.startAt
+      };
+      scheduleReminderNotices.unshift(notice);
+      renderScheduleReminderTray();
+      if (scheduleService.notificationMode(globalThis.Notification?.permission, typeof globalThis.Notification !== "undefined") === "notification") {
+        try {
+          const notification = new globalThis.Notification(row.title, {
+            body: `${scheduleDateLabel(row.occurrenceDate, { short: true })}, ${scheduleTimeLabel(row.startAt)}${row.location ? ` · ${row.location}` : ""}`,
+            tag: row.occurrenceKey
+          });
+          notification.onclick = () => {
+            window.focus();
+            void openSchedule({ scheduleId: row.id, date: row.occurrenceDate });
+            notification.close();
+          };
+        } catch (error) {
+          reportError(error);
+        }
+      }
+      await scheduleService.markReminderShown(row.id, row.occurrenceKey);
+    }
+  } catch (error) {
+    reportError(error);
+  } finally {
+    scheduleReminderChecking = false;
+  }
+}
+
+function startScheduleReminderMonitor() {
+  if (scheduleReminderMonitorStarted) return;
+  scheduleReminderMonitorStarted = true;
+  void checkScheduleReminders();
+  setInterval(() => void checkScheduleReminders(), 30_000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") void checkScheduleReminders();
+  });
+}
+
 function confirmNoteDiscard() {
   if (activeModule !== "Catatan" || !noteEditorState || !notesService.isDraftDirty(noteEditorState)) return true;
   if (noteEditorState.saving) {
@@ -3264,6 +3893,10 @@ async function openModule(name) {
       await openNotes();
       return;
     }
+    if (name === "Jadwal") {
+      await openSchedule();
+      return;
+    }
     clearContactListUrls();
     clearFamilyTreePhotoUrls();
     activeModule = name;
@@ -3422,6 +4055,8 @@ document.getElementById("quickAdd").onclick = () => {
         });
       } else if (button.dataset.module === "Catatan") {
         void openNotes({ newNote: true });
+      } else if (button.dataset.module === "Jadwal") {
+        void openSchedule({ newSchedule: true });
       }
       else void editRecord(button.dataset.module);
     };
@@ -3624,6 +4259,8 @@ document.querySelector('[data-tab="search"]').onclick = () => {
     if (calculation) void openCalculator({ tab: "history" });
     const note = event.target.closest("[data-global-note]");
     if (note) void openNotes({ noteId: note.dataset.globalNote });
+    const schedule = event.target.closest("[data-global-schedule]");
+    if (schedule) void openSchedule({ scheduleId: schedule.dataset.globalSchedule });
   };
   document.getElementById("globalSearch").oninput = async event => {
     const query = event.target.value;
@@ -3648,6 +4285,8 @@ document.querySelector('[data-tab="search"]').onclick = () => {
           ? `<button class="card global-search-document" data-global-calculation="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Kalkulator</small><p class="muted">${esc(item.body || "Buka riwayat kalkulator")}</p></button>`
         : item.store === "notes"
           ? `<button class="card global-search-document" data-global-note="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Catatan</small><p class="muted">${esc(item.body || "Buka catatan")}</p></button>`
+        : item.store === "schedules"
+          ? `<button class="card global-search-document" data-global-schedule="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Jadwal</small><p class="muted">${esc(item.body || "Buka jadwal")}</p></button>`
         : item.store === "payments"
           ? ""
         : `<article class="card"><strong>${esc(item.title)}</strong><small class="muted"> · ${esc(item.module || item.store)}</small><p class="muted">${esc(item.body || "")}</p></article>`

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — Modul 9: Schedule
+
+- Implementasikan CRUD jadwal dengan kategori, lokasi, deskripsi, warna, waktu lokal, status selesai, pencarian, filter, sorting, dan konfirmasi hapus.
+- Tambahkan kalender bulanan dengan penanda agenda, navigasi bulan, agenda harian, dan daftar jadwal 30 hari.
+- Dukung recurrence harian/mingguan/bulanan/tahunan dan interval khusus, termasuk status selesai per tanggal kejadian dan batas pengulangan opsional.
+- Deteksi bentrok waktu, tampilkan konfirmasi yang dapat dioverride, serta validasi tanggal/waktu dan zona waktu perangkat.
+- Tambahkan pengingat per jadwal, notifikasi sistem hanya setelah pengguna meminta izin, dan tray in-app sebagai fallback.
+- Jelaskan bahwa timer browser dapat ditunda dan pengingat tidak dijamin saat aplikasi/browser ditutup; tanpa server atau layanan push.
+- Gunakan Core `schedules`/`categories`, backup/restore `.akirabackup`, serta precache PWA yang sudah ada; tidak menambah database.
+- Tambahkan pengujian kalender, recurrence, konflik, pengingat/fallback, CRUD, persistence, pencarian/filter/sorting, dan backup/restore.
+
 ## Unreleased — Modul 8: Notes
 
 - Implementasikan catatan dengan judul, isi multiline, tanggal dibuat/diperbarui, detail, edit, hapus, pin, favorit, pencarian, filter, dan pengurutan.

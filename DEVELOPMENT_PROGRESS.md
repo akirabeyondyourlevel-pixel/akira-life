@@ -1,6 +1,6 @@
 # AKIRA LIFE — Progres Pengembangan
 
-## Status saat ini: Modul 8 — Notes
+## Status saat ini: Modul 9 — Schedule
 
 - [x] Branch kerja `akira-life-development`; checkpoint awal dan tahap persiapan tetap tersedia.
 - [x] IndexedDB berversi, object store modul, indeks, transaksi, migrasi localStorage satu kali.
@@ -45,13 +45,18 @@
 - [x] Draft Notes menampilkan status simpan, menjaga whitespace, memperingatkan sebelum navigasi/penutupan saat belum tersimpan, serta melaporkan kegagalan simpan.
 - [x] Notes terintegrasi ke dashboard, quick-add, pencarian global, IndexedDB persisten, backup/restore Core, dan precache PWA.
 - [x] Core kini melindungi kategori yang masih dipakai Notes dari penghapusan dalam transaksi yang sama; tidak ada perubahan skema database.
-- [x] Suite regresi seluruh modul lulus setelah Notes.
+- [x] Schedule memakai store `schedules` dan kategori Core yang sudah ada; tanpa database atau sistem backup baru.
+- [x] Jadwal mendukung CRUD/detail, kalender bulanan, agenda harian/30 hari, kategori, pencarian, filter, pengurutan, status selesai per occurrence, dan label warna.
+- [x] Jadwal berulang harian, mingguan, bulanan, tahunan, interval khusus, validasi waktu lokal, dan peringatan bentrok yang dapat dioverride.
+- [x] Pengingat per jadwal, izin Notification API hanya melalui aksi pengguna, fallback tray in-app, dan batasan timer/background dijelaskan di UI.
+- [x] Schedule terhubung ke dashboard, quick-add, global search, backup/restore Core, dan precache PWA.
+- [ ] Jalankan suite regresi seluruh modul setelah Schedule.
 - [x] Dokumentasi arsitektur, skema, testing, recovery, progres, dan changelog diperbarui.
 - [ ] Verifikasi pada browser native dan deployment GitHub Pages.
 
 ## Belum selesai
 
-- UI/form domain khusus 5 modul lain; modul-modul tersebut masih memakai CRUD generik.
+- UI/form domain khusus AKIRA Studio, Portofolio, dan Galeri masih memakai CRUD generik.
 - Global search yang menavigasikan hasil ke layar detail modul generik lain.
 - UI pengaturan folder/media yang lengkap, lokalisasi Inggris, dan konfigurasi dashboard lebih lanjut.
 - Uji install, quota, restart browser, migrasi nyata dari data localStorage, dan service worker pada Chrome/Android.
@@ -60,15 +65,15 @@
 ## Urutan tahap lanjutan
 
 1. Uji Core System pada browser HTTPS/localhost nyata, termasuk restore gagal dan migrasi dari profil lama.
-2. Implementasikan Galeri dan Jadwal menggunakan API Core.
+2. Implementasikan Galeri menggunakan API Core.
 3. Implementasikan AKIRA Studio dan Portofolio; integrasikan aset/media.
 4. Selesaikan navigasi detail modul generik lain, pengaturan, bahasa, dan aksesibilitas.
 5. Jalankan regression test seluruh modul, install/offline/update PWA, dan uji GitHub Pages pada subpath.
 
 ## Hasil validasi Core System
 
-- `node --check` untuk seluruh skrip aplikasi dan test, termasuk `notes.js`: lulus.
-- `npm test`: 19 lulus, 0 gagal (Core, Vault, Documents, Contacts, Family Tree, Debt, Receivables, Calculator, Notes, dan PWA).
+- `node --check` untuk seluruh skrip aplikasi dan test, termasuk `schedule.js`: lulus.
+- `npm test`: 20 lulus, 0 gagal (Core, Vault, Documents, Contacts, Family Tree, Debt, Receivables, Calculator, Notes, Schedule, dan PWA).
 - `git diff --check`: lulus.
 - `npm install`: 0 vulnerability dilaporkan.
 - `fake-indexeddb` menguji API IndexedDB tetapi bukan implementasi browser native. Tidak ada Chromium/Firefox di lingkungan ini, sehingga pengujian UI/browser, persistence lintas proses browser, quota native, installability, dan deployment belum dilakukan. Rincian ada di [TESTING.md](./TESTING.md).
@@ -112,3 +117,9 @@
 - Syntax check seluruh skrip aplikasi dan test serta `git diff --check`: lulus.
 - Core diperbarui tanpa perubahan skema agar kategori yang masih dipakai Notes tidak dapat terhapus; pengujian memastikan relasi tetap aman.
 - Browser UI/native dan GitHub Pages belum diuji; batasan lingkungan dijelaskan di [TESTING.md](./TESTING.md).
+
+## Validasi Modul 9 — Schedule
+
+- `node --test tests/schedule.test.js`: 1 test lulus, 0 gagal; suite regresi penuh `npm test`: 20 lulus, 0 gagal.
+- Cakupan mencakup kalender bulanan/navigasi, CRUD, recurrence, filter/search/sort, status per occurrence, deteksi bentrok, pengingat dan fallback izin, persistence, serta backup/restore.
+- Browser UI/native dan jaminan pengingat saat aplikasi ditutup tidak diuji/tidak dijamin; lihat batasan di [TESTING.md](./TESTING.md).
