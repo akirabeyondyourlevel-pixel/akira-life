@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Perbaikan kalkulator mobile
+
+- Cegah keyboard virtual Android muncul pada layar ekspresi kalkulator dengan input readonly dan `inputmode=none`; input angka/operator tetap melalui keypad internal.
+- Rapikan layout kalkulator pada viewport mobile, termasuk ruang navigasi bawah/safe-area dan tinggi tombol adaptif untuk layar pendek.
+- Tambahkan 3 regression test untuk input keypad, pencegahan keyboard sistem, serta layout mobile.
+- GitHub Actions workflow #18: 28/28 test lulus, static PWA build berhasil, artifact terunggah, dan deployment GitHub Pages sukses untuk commit `0c1adb5f04e2250370b330f1515b1daa808b5f96`.
+
 ## Unreleased — Modul 12: Gallery, universal backup, dan deployment
 
 - Implementasikan Gallery privat dengan sandi internal alfanumerik, PBKDF2-SHA-256 dan AES-256-GCM terpisah dari Personal Vault; Blob foto/video terenkripsi, kunci dilupakan saat meninggalkan modul, dan media dapat di-re-encrypt saat sandi diganti.
