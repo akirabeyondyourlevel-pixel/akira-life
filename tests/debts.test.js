@@ -1,4 +1,5 @@
 import test from "node:test";
+process.env.TZ = "Asia/Jakarta";
 import assert from "node:assert/strict";
 import { indexedDB, IDBKeyRange } from "fake-indexeddb";
 
