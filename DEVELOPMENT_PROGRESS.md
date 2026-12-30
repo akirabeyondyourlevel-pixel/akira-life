@@ -1,6 +1,6 @@
 # AKIRA LIFE — Progres Pengembangan
 
-## Status saat ini: Modul 4 — Family Tree
+## Status saat ini: Modul 5 — Debt
 
 - [x] Branch kerja `akira-life-development`; checkpoint awal dan tahap persiapan tetap tersedia.
 - [x] IndexedDB berversi, object store modul, indeks, transaksi, migrasi localStorage satu kali.
@@ -26,7 +26,12 @@
 - [x] Hubungan saudara, kakek/nenek, dan cucu diturunkan dari graf ID; Core mencegah duplikat/siklus orang tua, service mencegah pasangan leluhur/keturunan atau saudara.
 - [x] Visualisasi generasi atas-ke-bawah dengan kartu, garis orang tua/pasangan, zoom, pan, reset, pencarian/highlight, filter, dan pemuatan bertahap untuk keluarga besar.
 - [x] Family Tree terintegrasi ke dashboard, quick-add, pencarian global, backup/restore Core, dan precache service worker.
-- [x] Suite Core, Vault, Documents, Contacts, Family Tree, PWA, dan regresi otomatis Node/fake-indexeddb lulus.
+- [x] Debt memakai store `debts`/`payments` dan relasi pembayaran berbasis ID di Core; tidak menambah database atau mengubah skema.
+- [x] Debt: CRUD, validasi, riwayat pembayaran persisten, pembayaran sebagian/penuh, saldo/status dihitung dari transaksi, dan pembayaran berlebih ditolak.
+- [x] Dashboard Debt menampilkan ringkasan total, utang aktif/terlambat/mendekati jatuh tempo, pembayaran terbaru, serta filter, pencarian, dan pengurutan.
+- [x] Debt terintegrasi ke navigasi, quick-add, pencarian global, backup/restore Core, dan precache service worker.
+- [x] Penghapusan utang meminta konfirmasi dan menghapus riwayat pembayaran terkait dengan rollback saat operasi gagal.
+- [x] Suite Core, Vault, Documents, Contacts, Family Tree, Debt, PWA, dan regresi otomatis Node/fake-indexeddb lulus.
 - [x] Dokumentasi arsitektur, skema, testing, recovery, progres, dan changelog diperbarui.
 - [ ] Verifikasi pada browser native dan deployment GitHub Pages.
 
@@ -41,15 +46,15 @@
 ## Urutan tahap lanjutan
 
 1. Uji Core System pada browser HTTPS/localhost nyata, termasuk restore gagal dan migrasi dari profil lama.
-2. Implementasikan Galeri, Utang/Piutang dan pembayaran, Kalkulator, Catatan, serta Jadwal menggunakan API Core.
+2. Implementasikan Galeri, Piutang, Kalkulator, Catatan, serta Jadwal menggunakan API Core.
 3. Implementasikan AKIRA Studio dan Portofolio; integrasikan aset/media.
 4. Selesaikan navigasi detail modul generik lain, pengaturan, bahasa, dan aksesibilitas.
 5. Jalankan regression test seluruh modul, install/offline/update PWA, dan uji GitHub Pages pada subpath.
 
 ## Hasil validasi Core System
 
-- `node --check core.js vault.js documents.js contacts.js family-tree.js app.js sw.js`: lulus.
-- `npm test`: 11 lulus, 0 gagal (Core, Vault, Documents, Contacts, Family Tree, dan PWA).
+- `node --check` untuk seluruh skrip aplikasi termasuk `debts.js`: lulus.
+- `npm test`: 12 lulus, 0 gagal (Core, Vault, Documents, Contacts, Family Tree, Debt, dan PWA).
 - `git diff --check`: lulus.
 - `npm install`: 0 vulnerability dilaporkan.
 - `fake-indexeddb` menguji API IndexedDB tetapi bukan implementasi browser native. Tidak ada Chromium/Firefox di lingkungan ini, sehingga pengujian UI/browser, persistence lintas proses browser, quota native, installability, dan deployment belum dilakukan. Rincian ada di [TESTING.md](./TESTING.md).
@@ -65,3 +70,10 @@
 - `node --test tests/family-tree.test.js`: 1 test lulus, 0 gagal.
 - Tes meliputi CRUD/status/tanggal, foto Blob dan penghapusan, relasi orang tua/anak/pasangan dua arah, duplikat/siklus/relasi tidak valid, saudara dan kakek-nenek turunan, layout generasi, penghapusan anggota beserta relasi/media, persistence setelah reopen, pencarian global, dan backup/restore.
 - Suite regresi `npm test`: 11 lulus, 0 gagal. Syntax check seluruh modul dan `git diff --check`: lulus.
+
+## Validasi Modul 5 — Debt
+
+- `npm test`: 12 lulus, 0 gagal, termasuk regresi Core, Vault, Documents, Contacts, Family Tree, dan PWA.
+- Cakupan Debt meliputi CRUD, pembayaran sebagian/penuh dan bersamaan, validasi nominal serta pembayaran berlebih, saldo/status, jatuh tempo, pencarian/filter/sort, riwayat, persistence IndexedDB, dan backup/restore.
+- Syntax check `debts.js`, `app.js`, dan `sw.js`, serta `git diff --check`: lulus.
+- Uji UI/browser native tetap belum dilakukan; lihat batasan pada [TESTING.md](./TESTING.md).

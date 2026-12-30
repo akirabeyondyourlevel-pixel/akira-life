@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — Modul 5: Debt
+
+- Implementasikan pengelolaan utang lokal dengan tambah/detail/edit/hapus, validasi data, konfirmasi penghapusan, serta pencarian dan filter.
+- Catat pembayaran penuh atau sebagian dengan nominal, tanggal, dan catatan; saldo, total pembayaran, serta status dihitung dari riwayat transaksi dan pembayaran yang melebihi sisa utang ditolak.
+- Tambahkan antrean pembayaran per utang untuk mencegah pembayaran bersamaan melampaui saldo, serta rollback aman saat penghapusan utang dan riwayat gagal.
+- Tambahkan dashboard total utang, terbayar, sisa, aktif, mendekati jatuh tempo, terlambat, dan pembayaran terbaru; daftar mendukung filter dan pengurutan.
+- Integrasikan navigasi, quick-add, pencarian global, IndexedDB/Core backup dan restore, serta precache PWA tanpa menambah database atau layanan eksternal.
+- Tambahkan pengujian Debt untuk CRUD, pembayaran, validasi, ringkasan, riwayat, persistence, pencarian, dan backup/restore.
+
 ## Unreleased — Modul 4: Family Tree
 
 - Implementasikan anggota keluarga lokal dengan CRUD, ID unik, jenis kelamin, tanggal/tempat lahir, status hidup/meninggal, catatan, dan foto profil.

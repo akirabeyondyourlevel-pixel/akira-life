@@ -10,6 +10,7 @@ const vaultService = globalThis.AkiraVault && storage ? globalThis.AkiraVault.cr
 const documentsService = globalThis.AkiraDocuments && storage ? globalThis.AkiraDocuments.create(storage) : null;
 const contactsService = globalThis.AkiraContacts && storage ? globalThis.AkiraContacts.create(storage) : null;
 const familyTreeService = globalThis.AkiraFamilyTree && storage ? globalThis.AkiraFamilyTree.create(storage) : null;
+const debtsService = globalThis.AkiraDebts && storage ? globalThis.AkiraDebts.create(storage) : null;
 const blank = () => ({
   records: {},
   settings: { name: "", banner: "default", hidden: [], order: MODULES.map(item => item[0]), dark: false, language: "id" },
@@ -42,6 +43,11 @@ let familyTreePhotoUrls = [];
 let activeFamilyPhotoUrl = null;
 let familyTreeFocusId = "";
 let familyTreeQuery = "";
+let debtRows = [];
+let debtStatusFilter = "";
+let debtSortBy = "dueDate";
+let debtSortDirection = "asc";
+let debtDashboardRevision = 0;
 let booting = false;
 let isReady = false;
 
@@ -103,11 +109,54 @@ function renderHome() {
   const today = new Date().toISOString().slice(0, 10);
   document.getElementById("scheduleCount").textContent = (db.records.Jadwal || []).filter(row => row.date === today).length;
   document.getElementById("reminderCount").textContent = (db.records.Pengingat || []).filter(row => row.date === today).length;
-  document.getElementById("debtCount").textContent = (db.records.Utang || []).filter(row => row.status !== "Lunas").length;
+  document.getElementById("debtCount").textContent = "…";
   const recent = allRecords().sort((a, b) => b.created - a.created).slice(0, 4);
   document.getElementById("recentList").innerHTML = recent.length
     ? recent.map(row => `<div class="recent-item"><div><strong>${esc(row.title)}</strong><small>${esc(row.module)} · ${new Date(row.created).toLocaleDateString("id-ID")}</small></div></div>`).join("")
     : '<div class="empty">Belum ada aktivitas. Mulai tambahkan data.</div>';
+  void renderDebtDashboard();
+}
+
+function formatRupiah(value) {
+  return `Rp ${new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 }).format(value || 0)}`;
+}
+
+function renderDebtStatus(status) {
+  const labels = { unpaid: "Belum lunas", partial: "Sebagian dibayar", paid: "Lunas", overdue: "Terlambat" };
+  return labels[status] || "Belum lunas";
+}
+
+async function renderDebtDashboard() {
+  const container = document.getElementById("debtDashboard");
+  if (!container || !debtsService) return;
+  const revision = ++debtDashboardRevision;
+  try {
+    const summary = await debtsService.dashboard();
+    if (revision !== debtDashboardRevision || !document.getElementById("debtDashboard")) return;
+    document.getElementById("debtCount").textContent = summary.activeCount;
+    const recent = summary.recentPayments.length
+      ? `<div class="debt-dashboard-recent"><strong>Pembayaran terbaru</strong>${summary.recentPayments.slice(0, 3).map(payment => `<button class="debt-recent-payment" data-debt-dashboard-id="${esc(payment.accountId)}"><span>${esc(payment.lenderName)}</span><strong>${formatRupiah(payment.amount)}</strong><small>${formatDocumentDate(payment.date)}</small></button>`).join("")}</div>`
+      : '<p class="muted debt-dashboard-empty">Belum ada pembayaran.</p>';
+    container.innerHTML = `<div class="section-head"><h2>Ringkasan Utang</h2><button class="text-btn" data-debt-dashboard-open>Lihat semua</button></div>
+      <div class="debt-dashboard-totals">
+        <div><small>Total utang awal</small><strong>${formatRupiah(summary.totalInitial)}</strong></div>
+        <div><small>Total dibayar</small><strong>${formatRupiah(summary.totalPaid)}</strong></div>
+        <div><small>Sisa utang</small><strong>${formatRupiah(summary.totalRemaining)}</strong></div>
+        <div><small>Utang aktif</small><strong>${summary.activeCount}</strong></div>
+      </div>
+      <div class="debt-dashboard-alerts"><span class="debt-status-chip debt-status-soon">${summary.dueSoonCount} mendekati jatuh tempo</span><span class="debt-status-chip debt-status-overdue">${summary.overdueCount} terlambat</span></div>
+      ${recent}`;
+    container.onclick = event => {
+      if (!(event.target instanceof Element)) return;
+      if (event.target.closest("[data-debt-dashboard-open]")) void openDebts();
+      const payment = event.target.closest("[data-debt-dashboard-id]");
+      if (payment) void openDebts({ debtId: payment.dataset.debtDashboardId });
+    };
+  } catch (error) {
+    if (revision !== debtDashboardRevision) return;
+    reportError(error);
+    container.innerHTML = `<div class="section-head"><h2>Ringkasan Utang</h2></div><p class="error-state">Ringkasan utang tidak dapat dimuat. ${esc(error?.message || "")}</p>`;
+  }
 }
 
 async function reloadState() {
@@ -2077,6 +2126,273 @@ async function deleteFamilyMember(memberId) {
   }
 }
 
+function currentDateInput() {
+  const date = new Date();
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+}
+
+async function openDebts(options = {}) {
+  if (!isReady) return;
+  try {
+    if (!debtsService) throw new Error("Core System utang tidak tersedia.");
+    clearContactListUrls();
+    clearFamilyTreePhotoUrls();
+    activeModule = "Utang";
+    debtStatusFilter = "";
+    document.getElementById("main").classList.add("hidden");
+    const view = document.getElementById("view");
+    view.classList.remove("hidden");
+    document.querySelectorAll(".nav-item").forEach(button => button.classList.remove("active"));
+    view.innerHTML = `<div class="view-title"><button class="back" id="debtsBack">←</button><h1>Utang</h1></div>
+      <div id="debtModuleSummary" class="debt-module-summary"></div>
+      <div class="debt-toolbar">
+        <input class="searchbox" id="debtSearch" type="search" placeholder="Cari pemberi pinjaman atau keterangan…" aria-label="Cari utang">
+        <select class="searchbox" id="debtStatusFilter" aria-label="Filter status">
+          <option value="">Semua status</option><option value="active">Aktif</option><option value="paid">Lunas</option><option value="overdue">Terlambat</option>
+        </select>
+      </div>
+      <div class="debt-toolbar debt-sort-toolbar">
+        <label class="sort-control">Urutkan<select class="searchbox" id="debtSort"><option value="dueDate">Jatuh tempo</option><option value="amount">Jumlah utang</option></select></label>
+        <button class="secondary" id="debtDirection" aria-label="Urutan menaik">↑</button>
+      </div>
+      <div class="action-row debt-main-actions"><button class="primary" id="addDebt">＋ Catat utang</button></div>
+      <div id="debtsList" aria-live="polite"></div>`;
+    document.getElementById("debtsBack").onclick = showHome;
+    document.getElementById("debtSearch").oninput = () => void drawDebts();
+    document.getElementById("debtStatusFilter").onchange = event => {
+      debtStatusFilter = event.target.value;
+      void drawDebts();
+    };
+    document.getElementById("debtSort").value = debtSortBy;
+    document.getElementById("debtSort").onchange = event => {
+      debtSortBy = event.target.value;
+      void drawDebts();
+    };
+    document.getElementById("debtDirection").textContent = debtSortDirection === "asc" ? "↑" : "↓";
+    document.getElementById("debtDirection").onclick = event => {
+      debtSortDirection = debtSortDirection === "asc" ? "desc" : "asc";
+      event.currentTarget.textContent = debtSortDirection === "asc" ? "↑" : "↓";
+      void drawDebts();
+    };
+    document.getElementById("addDebt").onclick = () => void editDebt();
+    view.onclick = event => {
+      if (!(event.target instanceof Element)) return;
+      const button = event.target.closest("[data-debt-action]");
+      if (!button) return;
+      const { debtAction, debtId } = button.dataset;
+      if (debtAction === "add") void editDebt();
+      if (debtAction === "detail") void showDebtDetail(debtId);
+      if (debtAction === "payment") void recordDebtPayment(debtId);
+      if (debtAction === "edit") void editDebt(debtId);
+      if (debtAction === "delete") void deleteDebt(debtId);
+    };
+    await renderDebtModuleSummary();
+    await drawDebts();
+    if (options.debtId) await showDebtDetail(options.debtId);
+  } catch (error) {
+    reportError(error);
+    const view = document.getElementById("view");
+    document.getElementById("main").classList.add("hidden");
+    view.classList.remove("hidden");
+    view.innerHTML = `<div class="card error-state"><strong>Utang belum dapat dibuka</strong><p>${esc(error?.message || "Terjadi kesalahan saat membaca utang.")}</p><button class="primary" id="retryDebts">Coba lagi</button></div>`;
+    document.getElementById("retryDebts").onclick = () => void openDebts(options);
+  }
+}
+
+async function renderDebtModuleSummary() {
+  const element = document.getElementById("debtModuleSummary");
+  if (!element) return;
+  const summary = await debtsService.dashboard();
+  element.innerHTML = `<div class="debt-module-summary-grid">
+      <div><small>Utang awal</small><strong>${formatRupiah(summary.totalInitial)}</strong></div>
+      <div><small>Sudah dibayar</small><strong>${formatRupiah(summary.totalPaid)}</strong></div>
+      <div><small>Sisa utang</small><strong>${formatRupiah(summary.totalRemaining)}</strong></div>
+      <div><small>Aktif</small><strong>${summary.activeCount}</strong></div>
+    </div><div class="debt-dashboard-alerts"><span class="debt-status-chip debt-status-soon">${summary.dueSoonCount} mendekati jatuh tempo</span><span class="debt-status-chip debt-status-overdue">${summary.overdueCount} terlambat</span></div>`;
+}
+
+async function drawDebts() {
+  const list = document.getElementById("debtsList");
+  if (!list) return;
+  try {
+    const rows = await debtsService.list({
+      query: document.getElementById("debtSearch").value,
+      status: debtStatusFilter,
+      sortBy: debtSortBy,
+      direction: debtSortDirection
+    });
+    debtRows = rows;
+    if (!rows.length) {
+      const allDebts = await debtsService.list();
+      list.innerHTML = `<div class="card empty-state"><span class="empty-state-icon">▤</span><strong>${allDebts.length ? "Tidak ada utang yang cocok" : "Belum ada catatan utang"}</strong><p>${allDebts.length ? "Ubah kata pencarian atau filter status." : "Catat pinjaman dan pembayaran agar sisa utang serta jatuh tempo mudah dipantau."}</p>${allDebts.length ? "" : '<button class="primary" data-debt-action="add">Catat utang pertama</button>'}</div>`;
+      return;
+    }
+    list.innerHTML = `<div class="debt-list">${rows.map(debt => {
+      const label = renderDebtStatus(debt.displayStatus);
+      return `<article class="card debt-card">
+        <button class="debt-card-main" data-debt-action="detail" data-debt-id="${esc(debt.id)}">
+          <span class="debt-card-heading"><strong>${esc(debt.lenderName)}</strong><span class="debt-status-chip debt-status-${esc(debt.displayStatus)}">${esc(label)}</span></span>
+          <span class="debt-card-amount"><strong>${formatRupiah(debt.remainingAmount)}</strong><small>dari ${formatRupiah(debt.initialAmount)}</small></span>
+          <span class="debt-card-meta"><small>Jatuh tempo ${formatDocumentDate(debt.dueDate)}</small>${debt.phone ? `<small>${esc(debt.phone)}</small>` : ""}</span>
+        </button>
+        <div class="debt-card-actions"><button class="mini" data-debt-action="detail" data-debt-id="${esc(debt.id)}">Detail</button>${debt.remainingAmount ? `<button class="mini" data-debt-action="payment" data-debt-id="${esc(debt.id)}">Bayar</button>` : ""}<button class="mini" data-debt-action="edit" data-debt-id="${esc(debt.id)}">Edit</button><button class="mini danger" data-debt-action="delete" data-debt-id="${esc(debt.id)}">Hapus</button></div>
+      </article>`;
+    }).join("")}</div>`;
+  } catch (error) {
+    reportError(error);
+    list.innerHTML = `<div class="card error-state"><strong>Daftar utang gagal dimuat</strong><p>${esc(error?.message || "Penyimpanan tidak dapat dibaca.")}</p><button class="secondary" id="retryDebtList">Coba lagi</button></div>`;
+    document.getElementById("retryDebtList").onclick = () => void drawDebts();
+  }
+}
+
+async function editDebt(debtId) {
+  try {
+    const old = debtId ? await debtsService.get(debtId) : null;
+    if (debtId && !old) throw new Error("Utang tidak ditemukan.");
+    document.getElementById("modalTitle").textContent = old ? "Edit utang" : "Catat utang";
+    document.getElementById("modalBody").innerHTML = `<form id="debtForm">
+      ${old?.payments.length ? `<p class="muted">Riwayat ${old.payments.length} pembayaran tetap tersimpan. Jumlah awal tidak boleh kurang dari ${formatRupiah(old.paidAmount)} yang sudah dibayar.</p>` : ""}
+      <div class="field"><label for="debtLender">Nama pemberi pinjaman *</label><input id="debtLender" maxlength="160" required value="${esc(old?.lenderName || "")}" autocomplete="name"></div>
+      <div class="field"><label for="debtPhone">Nomor telepon (opsional)</label><input id="debtPhone" type="tel" maxlength="40" value="${esc(old?.phone || "")}" autocomplete="tel"></div>
+      <div class="field"><label for="debtInitialAmount">Jumlah utang awal (Rp) *</label><input id="debtInitialAmount" type="number" min="1" step="1" inputmode="numeric" required value="${old?.initialAmount ?? ""}"></div>
+      <div class="field"><label for="debtLoanDate">Tanggal pinjaman *</label><input id="debtLoanDate" type="date" required value="${esc(old?.loanDate || currentDateInput())}"></div>
+      <div class="field"><label for="debtDueDate">Tanggal jatuh tempo *</label><input id="debtDueDate" type="date" required value="${esc(old?.dueDate || "")}"></div>
+      <div class="field"><label for="debtDescription">Keterangan / tujuan</label><textarea id="debtDescription" maxlength="2000">${esc(old?.description || "")}</textarea></div>
+      <div class="field"><label for="debtNotes">Catatan tambahan</label><textarea id="debtNotes" maxlength="20000">${esc(old?.notes || "")}</textarea></div>
+      <div class="action-row"><button class="primary" type="submit">Simpan utang</button><button class="secondary" type="button" id="cancelDebtForm">Batal</button></div>
+    </form>`;
+    openModal();
+    document.getElementById("cancelDebtForm").onclick = closeModal;
+    document.getElementById("debtForm").onsubmit = async event => {
+      event.preventDefault();
+      const submit = event.currentTarget.querySelector('[type="submit"]');
+      submit.disabled = true;
+      try {
+        await debtsService.save({
+          id: old?.id,
+          lenderName: document.getElementById("debtLender").value,
+          phone: document.getElementById("debtPhone").value,
+          initialAmount: document.getElementById("debtInitialAmount").value,
+          loanDate: document.getElementById("debtLoanDate").value,
+          dueDate: document.getElementById("debtDueDate").value,
+          description: document.getElementById("debtDescription").value,
+          notes: document.getElementById("debtNotes").value
+        });
+        closeModal();
+        await renderDebtModuleSummary();
+        await drawDebts();
+        renderHome();
+        toast(old ? "Data utang diperbarui." : "Utang dicatat.");
+      } catch (error) {
+        submit.disabled = false;
+        reportError(error);
+      }
+    };
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function showDebtDetail(debtId) {
+  try {
+    const debt = await debtsService.get(debtId);
+    if (!debt) throw new Error("Utang tidak ditemukan.");
+    const history = debt.payments.length
+      ? `<div class="debt-payment-history">${debt.payments.map(payment => `<article class="debt-payment-row"><div><strong>${formatRupiah(payment.amount)}</strong><small>${formatDocumentDate(payment.date)}</small></div><p>${esc(payment.notes || "Tanpa catatan")}</p></article>`).join("")}</div>`
+      : '<p class="empty">Belum ada pembayaran.</p>';
+    document.getElementById("modalTitle").textContent = debt.lenderName;
+    document.getElementById("modalBody").innerHTML = `<div class="debt-detail-status"><span class="debt-status-chip debt-status-${esc(debt.displayStatus)}">${esc(renderDebtStatus(debt.displayStatus))}</span></div>
+      <div class="debt-detail-summary"><div><small>Utang awal</small><strong>${formatRupiah(debt.initialAmount)}</strong></div><div><small>Sudah dibayar</small><strong>${formatRupiah(debt.paidAmount)}</strong></div><div><small>Sisa utang</small><strong>${formatRupiah(debt.remainingAmount)}</strong></div></div>
+      <div class="debt-detail-fields">
+        <div class="debt-detail-row"><small>Pemberi pinjaman</small><p>${esc(debt.lenderName)}</p></div>
+        ${debt.phone ? `<div class="debt-detail-row"><small>Nomor telepon</small><p><a href="tel:${esc(debt.phone.replace(/[^\d+*#,;]/g, ""))}">${esc(debt.phone)}</a></p></div>` : ""}
+        <div class="debt-detail-row"><small>Tanggal pinjaman</small><p>${formatDocumentDate(debt.loanDate)}</p></div>
+        <div class="debt-detail-row"><small>Tanggal jatuh tempo</small><p>${formatDocumentDate(debt.dueDate)}</p></div>
+        ${debt.description ? `<div class="debt-detail-row"><small>Keterangan / tujuan</small><p>${esc(debt.description).replace(/\n/g, "<br>")}</p></div>` : ""}
+        ${debt.notes ? `<div class="debt-detail-row"><small>Catatan</small><p>${esc(debt.notes).replace(/\n/g, "<br>")}</p></div>` : ""}
+      </div>
+      <section class="debt-history"><h3>Riwayat pembayaran (${debt.payments.length})</h3>${history}</section>
+      <div class="action-row">${debt.remainingAmount ? '<button class="primary" id="recordDebtPayment">Catat pembayaran</button>' : ""}<button class="secondary" id="editDebtDetail">Edit</button><button class="secondary" id="closeDebtDetail">Tutup</button></div>
+      <div class="action-row"><button class="secondary danger" id="deleteDebtDetail">Hapus utang</button></div>`;
+    document.getElementById("recordDebtPayment")?.addEventListener("click", () => void recordDebtPayment(debtId));
+    document.getElementById("editDebtDetail").onclick = () => {
+      closeModal();
+      void editDebt(debtId);
+    };
+    document.getElementById("closeDebtDetail").onclick = closeModal;
+    document.getElementById("deleteDebtDetail").onclick = () => void deleteDebt(debtId);
+    openModal();
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function recordDebtPayment(debtId) {
+  try {
+    const debt = await debtsService.get(debtId);
+    if (!debt || debt.remainingAmount <= 0) throw new Error("Utang ini sudah lunas atau tidak ditemukan.");
+    document.getElementById("modalTitle").textContent = `Pembayaran · ${debt.lenderName}`;
+    document.getElementById("modalBody").innerHTML = `<p class="muted">Sisa utang saat ini: <strong>${formatRupiah(debt.remainingAmount)}</strong></p>
+      <form id="debtPaymentForm">
+        <div class="field"><label for="debtPaymentAmount">Nominal pembayaran (Rp) *</label><input id="debtPaymentAmount" type="number" min="1" max="${debt.remainingAmount}" step="1" inputmode="numeric" required value="${debt.remainingAmount}"></div>
+        <div class="field"><label for="debtPaymentDate">Tanggal pembayaran *</label><input id="debtPaymentDate" type="date" required value="${currentDateInput()}"></div>
+        <div class="field"><label for="debtPaymentNotes">Catatan pembayaran</label><textarea id="debtPaymentNotes" maxlength="2000"></textarea></div>
+        <div class="action-row"><button class="primary" type="submit">Simpan pembayaran</button><button class="secondary" type="button" id="cancelDebtPayment">Batal</button></div>
+      </form>`;
+    openModal();
+    document.getElementById("cancelDebtPayment").onclick = () => void showDebtDetail(debtId);
+    document.getElementById("debtPaymentForm").onsubmit = async event => {
+      event.preventDefault();
+      const submit = event.currentTarget.querySelector('[type="submit"]');
+      const paymentAmount = Number(document.getElementById("debtPaymentAmount").value);
+      if (!Number.isSafeInteger(paymentAmount) || paymentAmount <= 0 || paymentAmount > debt.remainingAmount) {
+        reportError(new TypeError("Nominal pembayaran harus positif dan tidak boleh melebihi sisa utang."));
+        return;
+      }
+      const settlesDebt = paymentAmount === debt.remainingAmount;
+      if (!confirm(`Konfirmasi pembayaran ${formatRupiah(paymentAmount)}${settlesDebt ? " dan pelunasan seluruh sisa utang" : ""}?`)) return;
+      submit.disabled = true;
+      try {
+        await debtsService.addPayment({
+          debtId,
+          amount: paymentAmount,
+          date: document.getElementById("debtPaymentDate").value,
+          notes: document.getElementById("debtPaymentNotes").value
+        });
+        await renderDebtModuleSummary();
+        await drawDebts();
+        renderHome();
+        toast(settlesDebt ? "Pembayaran dicatat dan utang lunas." : "Pembayaran dicatat.");
+        await showDebtDetail(debtId);
+      } catch (error) {
+        submit.disabled = false;
+        reportError(error);
+      }
+    };
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function deleteDebt(debtId) {
+  try {
+    const debt = await debtsService.get(debtId);
+    if (!debt) return;
+    const confirmation = debt.payments.length
+      ? `Hapus utang ${debt.lenderName} dan seluruh ${debt.payments.length} riwayat pembayarannya?`
+      : `Hapus utang ${debt.lenderName}?`;
+    if (!confirm(confirmation)) return;
+    await debtsService.delete(debtId);
+    closeModal();
+    await renderDebtModuleSummary();
+    await drawDebts();
+    renderHome();
+    toast("Utang dan riwayat pembayarannya dihapus.");
+  } catch (error) {
+    reportError(error);
+  }
+}
+
 async function openModule(name) {
   if (!isReady) return;
   try {
@@ -2094,6 +2410,10 @@ async function openModule(name) {
     }
     if (name === "Pohon Keluarga") {
       await openFamilyTree();
+      return;
+    }
+    if (name === "Utang") {
+      await openDebts();
       return;
     }
     clearContactListUrls();
@@ -2238,6 +2558,10 @@ document.getElementById("quickAdd").onclick = () => {
       } else if (button.dataset.module === "Pohon Keluarga") {
         void openFamilyTree().then(() => {
           if (activeModule === "Pohon Keluarga") void editFamilyMember();
+        });
+      } else if (button.dataset.module === "Utang") {
+        void openDebts().then(() => {
+          if (activeModule === "Utang") void editDebt();
         });
       }
       else void editRecord(button.dataset.module);
@@ -2431,6 +2755,8 @@ document.querySelector('[data-tab="search"]').onclick = () => {
     if (contact) void openContacts({ contactId: contact.dataset.globalContact });
     const familyMember = event.target.closest("[data-global-family-member]");
     if (familyMember) void openFamilyTree({ memberId: familyMember.dataset.globalFamilyMember });
+    const debt = event.target.closest("[data-global-debt]");
+    if (debt) void openDebts({ debtId: debt.dataset.globalDebt });
   };
   document.getElementById("globalSearch").oninput = async event => {
     const query = event.target.value;
@@ -2447,6 +2773,10 @@ document.querySelector('[data-tab="search"]').onclick = () => {
           ? `<button class="card global-search-document" data-global-contact="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Kontak</small><p class="muted">${esc(item.body || "Buka detail kontak")}</p></button>`
         : item.store === "familyMembers"
           ? `<button class="card global-search-document" data-global-family-member="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Pohon Keluarga</small><p class="muted">${esc(item.body || "Buka detail anggota keluarga")}</p></button>`
+        : item.store === "debts"
+          ? `<button class="card global-search-document" data-global-debt="${esc(item.id)}"><strong>${esc(item.title)}</strong><small class="muted"> · Utang</small><p class="muted">${esc(item.body || "Buka detail utang")}</p></button>`
+        : item.store === "payments"
+          ? ""
         : `<article class="card"><strong>${esc(item.title)}</strong><small class="muted"> · ${esc(item.module || item.store)}</small><p class="muted">${esc(item.body || "")}</p></article>`
       ).join("");
     } catch (error) {
