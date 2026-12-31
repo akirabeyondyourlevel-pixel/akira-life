@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "akira-life-shell-";
-const CACHE_NAME = `${CACHE_PREFIX}v16`;
+const CACHE_NAME = `${CACHE_PREFIX}v17`;
 const APP_ROOT = new URL("./", self.registration.scope);
 const APP_INDEX = new URL("./index.html", APP_ROOT).href;
 const ASSETS = [
@@ -19,6 +19,7 @@ const ASSETS = [
   new URL("./portfolio.js", APP_ROOT).href,
   new URL("./gallery.js", APP_ROOT).href,
   new URL("./universal-backup.js", APP_ROOT).href,
+  new URL("./full-backup.js", APP_ROOT).href,
   new URL("./app.js", APP_ROOT).href,
   new URL("./manifest.webmanifest", APP_ROOT).href,
   new URL("./icon-192.png", APP_ROOT).href,
@@ -28,7 +29,16 @@ const ASSETS = [
   new URL("./ARCHITECTURE.md", APP_ROOT).href,
   new URL("./DATABASE_SCHEMA.md", APP_ROOT).href,
   new URL("./RECOVERY_GUIDE.md", APP_ROOT).href,
-  new URL("./RECOVERY_KIT.md", APP_ROOT).href
+  new URL("./RECOVERY_KIT.md", APP_ROOT).href,
+  ...[
+    ".github/workflows/pages.yml", ".gitignore", "CHANGELOG.md", "DEVELOPMENT_PROGRESS.md",
+    "TESTING.md", "package.json", "package-lock.json", "scripts/build.js",
+    "tests/universal-backup.test.js", "tests/full-backup.test.js",
+    "app.js", "calculator.js", "contacts.js", "core.js", "debts.js", "documents.js",
+    "family-tree.js", "gallery.js", "full-backup.js", "index.html", "notes.js",
+    "portfolio.js", "receivables.js", "schedule.js", "studio.js", "style.css",
+    "sw.js", "universal-backup.js", "vault.js"
+  ].map(path => new URL("./recovery-source/" + path, APP_ROOT).href),
 ];
 
 self.addEventListener("install", event => {
