@@ -98,6 +98,28 @@
     return result;
   }
 
+  async function readRecoverySources() {
+    const names = [
+      ".github/workflows/pages.yml", ".gitignore", "CHANGELOG.md", "DEVELOPMENT_PROGRESS.md",
+      "TESTING.md", "package.json", "package-lock.json", "scripts/build.js",
+      "tests/calculator.test.js", "tests/contacts.test.js", "tests/core.test.js", "tests/debts.test.js",
+      "tests/documents.test.js", "tests/family-tree.test.js", "tests/full-backup.test.js", "tests/gallery.test.js",
+      "tests/notes.test.js", "tests/portfolio.test.js", "tests/pwa.test.js", "tests/receivables.test.js",
+      "tests/schedule.test.js", "tests/studio.test.js", "tests/universal-backup.test.js", "tests/vault.test.js",
+      "app.js", "calculator.js", "contacts.js", "core.js", "debts.js", "documents.js", "family-tree.js",
+      "gallery.js", "full-backup.js", "index.html", "landscape.svg", "manifest.webmanifest", "notes.js",
+      "portfolio.js", "receivables.js", "schedule.js", "studio.js", "style.css", "sw.js",
+      "universal-backup.js", "vault.js", "zip.min.js", "ZIPJS-LICENSE.txt", "icon-192.png", "icon-512.png"
+    ];
+    const result = [];
+    for (const name of names) {
+      const response = await fetch(new URL(`./recovery-source/${name}`, document.baseURI));
+      if (!response.ok) throw new Error(`Source recovery ${name} tidak tersedia (${response.status}).`);
+      result.push({ path: `source/${name}`, blob: await response.blob() });
+    }
+    return result;
+  }
+
   function jsonBytes(value) {
     return encoder.encode(JSON.stringify(value, null, 2));
   }
@@ -114,6 +136,7 @@
       core.backup.validateSnapshot(snapshot);
       const decryptedGallery = await galleryService.exportDecryptedMedia(snapshot, options.galleryPassword || "");
       const documentation = await readRecoveryDocuments();
+      const sourceFiles = await readRecoverySources();
       const files = [];
       const manifestEntries = [];
       const addFile = async (path, bytes, metadata = {}) => {
@@ -122,7 +145,12 @@
         manifestEntries.push({ path, size: raw.byteLength, sha256: await digest(raw), ...metadata });
       };
 
-      for (const [store, rows] of Object.entries(snapshot.stores)) {
+      const stores = structuredClone(snapshot.stores);
+      if (Array.isArray(stores.records)) {
+        stores.records = stores.records.filter(row => !(row.module === "Data Pribadi" && row.encrypted));
+        if (Array.isArray(options.vaultRecords)) stores.records.push(...options.vaultRecords);
+      }
+      for (const [store, rows] of Object.entries(stores)) {
         await addFile(`database/${store}.json`, jsonBytes(rows), { type: "database-store", store });
       }
       if (options.vaultRecords) {
@@ -183,7 +211,7 @@
         exportedAt: new Date().toISOString(),
         databaseVersion: core.DB_VERSION,
         modules: schema.modules,
-        encryptedGalleryMediaExportedDecrypted: decryptedGallery.size,
+        encryptedGalleryMediaExportedDecrypted: decryptedGallery.size,\n      sourceFileCount: sourceFiles.length,
         containsDecryptedPersonalVault: Boolean(options.vaultRecords),
         files: manifestEntries
       };
