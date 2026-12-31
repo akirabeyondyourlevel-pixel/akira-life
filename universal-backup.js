@@ -145,6 +145,11 @@
         manifestEntries.push({ path, size: raw.byteLength, sha256: await digest(raw), ...metadata });
       };
 
+      await addFile("database/records.encrypted.json", jsonBytes(snapshot.stores.records), {
+        type: "database-store-encrypted-restore-copy",
+        store: "records",
+        purpose: "Preserves AKIRA LIFE restore compatibility; use database/records.json for readable standalone data."
+      });
       const stores = structuredClone(snapshot.stores);
       if (Array.isArray(stores.records)) {
         stores.records = stores.records.filter(row => !(row.module === "Data Pribadi" && row.encrypted));
@@ -273,6 +278,10 @@
         stores[store] = JSON.parse(decoder.decode(bytes));
         if (!Array.isArray(stores[store])) throw new TypeError(`database/${store}.json harus berupa daftar.`);
       }
+      const encryptedRecordsBytes = files.get("database/records.encrypted.json");
+      if (!encryptedRecordsBytes) throw new TypeError("Salinan record terenkripsi untuk pemulihan AKIRA LIFE tidak ada.");
+      stores.records = JSON.parse(decoder.decode(encryptedRecordsBytes));
+      if (!Array.isArray(stores.records)) throw new TypeError("Salinan record terenkripsi tidak valid.");
       const indexBytes = files.get("database/media-index.json");
       if (!indexBytes) throw new TypeError("Indeks media tidak ada.");
       const mediaIndex = JSON.parse(decoder.decode(indexBytes));
