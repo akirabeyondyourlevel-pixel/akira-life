@@ -496,6 +496,9 @@ function start() {
 
 function showHome() {
   if (!confirmNoteDiscard()) return;
+  if (typeof history !== "undefined" && history.state?.akiraLifeRoute) {
+    history.replaceState({ akiraLifeHome: true }, "", location.href);
+  }
   leaveGallery();
   clearContactListUrls();
   clearFamilyTreePhotoUrls();
