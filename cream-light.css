@@ -1,0 +1,69 @@
+/* AKIRA LIFE — Cream Light visual refresh */
+:root{
+  color-scheme:light;
+  --bg:#fbfbf8;--surface:#ffffff;--surface2:#f5f5f1;--ink:#242522;--muted:#777970;
+  --line:#e9e9e3;--accent:#827b6d;--accent2:#e9e5dc;--shadow:0 8px 28px rgba(35,37,32,.045);
+  font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  color:var(--ink);background:var(--bg)
+}
+html{background:var(--bg);scroll-behavior:smooth}
+body{background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased}
+button{transition:background .18s ease,border-color .18s ease,transform .18s ease,box-shadow .18s ease}
+button:active{transform:scale(.98)}
+.app{max-width:760px;padding-left:20px;padding-right:20px}
+.topbar{height:72px;border-bottom:1px solid var(--line)}
+.brand{font-size:19px;letter-spacing:.11em;font-weight:800}
+.subbrand{font-size:10px;letter-spacing:.045em;color:#92938c}
+.avatar{background:#eeeee8;color:#4d4e47;border:1px solid #e4e4dc}
+.welcome{padding:22px 0 14px}
+.welcome h1{font-size:25px;letter-spacing:-.045em;font-weight:750}
+.welcome p{font-size:13px;color:var(--muted)}
+.date-pill{background:#f1f1ec;border:1px solid #e9e9e2;border-radius:14px;color:#66675f}
+.banner{height:158px;border-radius:22px;margin-top:20px;box-shadow:none}
+.card{background:#fff;border:1px solid #ecece6;border-radius:20px;padding:18px;box-shadow:var(--shadow);margin:12px 0 16px}
+.section-head{margin-bottom:15px}
+.section-head h2,.card h2{font-size:14px;letter-spacing:-.015em;font-weight:750}
+.muted{color:#85867e}
+.summary-grid{gap:9px}
+.summary-grid button{background:#f7f7f3;border:1px solid #eeeeea;border-radius:15px;padding:14px 5px}
+.summary-grid button:active{background:#efefe9}
+.summary-grid strong{font-size:22px;color:#33352f}
+.summary-grid span{font-size:11px;color:#777970}
+.modules{margin:20px 0}
+.module-grid{gap:19px 8px}
+.module{gap:8px}
+.module-icon{width:58px;height:58px;border-radius:19px;background:#f1f1eb;border:1px solid #e9e9e1;color:#55574e;box-shadow:none;font-size:24px}
+.module:active .module-icon{background:#e9e9e1}
+.module span:last-child{font-size:11px;font-weight:650;color:#4b4d46}
+.text-btn{color:#777568}
+.primary{background:#33352f;color:white;border-radius:13px}
+.primary:active{background:#20211e}
+.secondary{background:#f2f2ed;color:#44463f;border:1px solid #e8e8e1;border-radius:13px}
+.bottom-nav{width:min(100%,760px);padding:9px 20px calc(9px + env(safe-area-inset-bottom));background:rgba(255,255,253,.94);border-top:1px solid #e9e9e3;box-shadow:0 -5px 22px rgba(30,32,27,.035)}
+.nav-item{color:#92938b;min-width:52px;gap:3px}
+.nav-item span{font-size:23px}
+.nav-item small{font-size:10px}
+.nav-item.active{color:#292b26}
+.add-main{width:50px;height:50px;background:#30322c;color:#fff;box-shadow:0 5px 14px rgba(30,32,27,.16)}
+.view-title{margin:12px 0 20px}
+.view-title h1{font-size:22px;letter-spacing:-.035em}
+.back,.icon-btn{background:#f0f0ea;border:1px solid #e8e8e0;color:#42443d}
+.searchbox,.field input,.field textarea,.field select{background:#fff;border:1px solid #e6e7df;border-radius:13px;color:var(--ink)}
+.searchbox:focus,.field input:focus,.field textarea:focus,.field select:focus{border-color:#aaa99d;box-shadow:0 0 0 3px rgba(130,123,109,.1)}
+.modal{background:rgba(24,25,22,.42);backdrop-filter:blur(3px)}
+.modal-sheet{background:#fff;border:1px solid #ededE7;box-shadow:0 -12px 42px rgba(20,21,18,.1);border-radius:25px 25px 0 0}
+.toast{background:#30322c;border:1px solid rgba(255,255,255,.08);box-shadow:0 8px 25px rgba(20,21,18,.18)}
+.profile-option{background:#fff;border:1px solid #e9e9e3;border-radius:16px;box-shadow:var(--shadow)}
+.profile-option:active{background:#f7f7f3}
+.family-tree-viewport{background-color:#f7f7f3;background-image:radial-gradient(#e5e5dd .8px,transparent .8px);border-color:#e8e8e0}
+.family-person-card{border-color:#e8e8e1;box-shadow:0 5px 16px rgba(35,37,32,.07)}
+.calculator-card,.calculator-tool{background:#fff;border-color:#e9e9e3;box-shadow:var(--shadow)}
+.calculator-tabs{background:#f1f1ec}
+.calculator-tabs button.active,.calculator-tabs button[aria-selected="true"]{background:#fff;box-shadow:0 2px 8px rgba(30,32,27,.07)}
+.calculator-display{background:#f7f7f3;border-color:#e9e9e3}
+.calculator-key{background:#f1f1ec}
+.calculator-key-clear,.calculator-key-backspace{background:#e8e7df;color:#555247}
+.calculator-key-equals{background:#30322c}
+.record,.recent-item{border-color:#ededE7}
+@media(min-width:600px){.app{padding-left:26px;padding-right:26px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
