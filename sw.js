@@ -33,7 +33,7 @@ const ASSETS = [
   ...[
     ".github/workflows/pages.yml", ".gitignore", "CHANGELOG.md", "DEVELOPMENT_PROGRESS.md",
     "TESTING.md", "package.json", "package-lock.json", "scripts/build.js",
-    "tests/universal-backup.test.js", "tests/full-backup.test.js",
+    "tests/calculator.test.js", "tests/contacts.test.js", "tests/core.test.js", "tests/debts.test.js", "tests/documents.test.js", "tests/family-tree.test.js", "tests/full-backup.test.js", "tests/gallery.test.js", "tests/notes.test.js", "tests/portfolio.test.js", "tests/pwa.test.js", "tests/receivables.test.js", "tests/schedule.test.js", "tests/studio.test.js", "tests/universal-backup.test.js", "tests/vault.test.js",
     "app.js", "calculator.js", "contacts.js", "core.js", "debts.js", "documents.js",
     "family-tree.js", "gallery.js", "full-backup.js", "index.html", "notes.js",
     "portfolio.js", "receivables.js", "schedule.js", "studio.js", "style.css",
