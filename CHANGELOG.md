@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Navigasi Back Android
+
+- Tambahkan riwayat navigasi internal agar tombol Back Android/browser menutup modal terlebih dahulu, lalu kembali ke beranda dari modul.
+- Tombol kembali pada UI tetap sinkron dengan history; tombol Escape menjadi fallback desktop.
+- Jika catatan belum disimpan dan pengguna membatalkan konfirmasi, navigasi tetap berada di modul.
+- Tambahkan regression test untuk alur modal, modul, dan fallback keyboard. Uji perangkat Android native tetap wajib dilakukan.
+
 ## Unreleased — Perbaikan kalkulator mobile
 
 - Cegah keyboard virtual Android muncul pada layar ekspresi kalkulator dengan input readonly dan `inputmode=none`; input angka/operator tetap melalui keypad internal.
