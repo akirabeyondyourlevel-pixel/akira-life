@@ -5628,7 +5628,13 @@ async function customize() {
 
 document.getElementById("customizeBtn").onclick = () => void customize();
 document.getElementById("profileBtn").onclick = profile;
-document.querySelector('[data-tab="home"]').onclick = () => showHome();
+document.addEventListener("click", event => {
+  const target = event.target;
+  const homeButton = target instanceof Element ? target.closest('[data-tab="home"]') : null;
+  if (!homeButton) return;
+  event.preventDefault();
+  showHome();
+}, true);
 document.querySelector('[data-tab="profile"]').onclick = profile;
 
 function profile() {
