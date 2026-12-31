@@ -8,7 +8,8 @@ globalThis.indexedDB = indexedDB;
 globalThis.IDBKeyRange = IDBKeyRange;
 globalThis.document = { baseURI: new URL("../", import.meta.url).href };
 globalThis.fetch = async url => {
-  const path = fileURLToPath(url).replace("/recovery-source/", "/");
+  let path = fileURLToPath(url).replace("/recovery-source/", "/");
+  if (path.endsWith("/recovery-source-pages.yml")) path = path.replace(/recovery-source-pages\.yml$/, ".github/workflows/pages.yml");
   return new Response(await readFile(path), {
     status: 200,
     headers: { "Content-Type": "text/markdown; charset=utf-8" }
