@@ -13,12 +13,14 @@ globalThis.fetch = async url => new Response(await readFile(fileURLToPath(url)),
 });
 await import("../core.js");
 await import("../gallery.js");
+await import("../zip.min.js");
 await import("../universal-backup.js");
 
 const core = globalThis.AkiraCore;
 const gallery = globalThis.AkiraGallery.create(core);
 const universal = globalThis.AkiraUniversalBackup.create(core, gallery);
 const galleryPassword = "GalleryPass123";
+const archivePassword = "ArchivePass123!";
 
 function namedImage() {
   const file = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0])], { type: "image/jpeg" });
@@ -41,17 +43,20 @@ test("Universal ZIP is readable, hash-validated, preserves stores/relations/medi
   const albumId = await gallery.createAlbum("Archive album");
   await gallery.setAlbumMembership(galleryMediaId, albumId, true);
 
-  const { blob, manifest } = await universal.exportZip({ galleryPassword });
+  const { blob, manifest } = await universal.exportZip({ password: archivePassword, galleryPassword });
   assert.equal(manifest.format, universal.FORMAT);
   assert.ok(blob.size > 200);
   assert.deepEqual([...new Uint8Array(await blob.slice(0, 4).arrayBuffer())], [0x50, 0x4b, 0x03, 0x04]);
-  const entries = await universal.readZip(blob);
+  const entries = await universal.readZip(blob, archivePassword);
   assert.ok(entries.has("database/contacts.json"));
   assert.ok(entries.has("database/records.json"));
   assert.ok(entries.has("database/media-index.json"));
   assert.ok(entries.has("schema.json"));
   assert.ok(entries.has("README.txt"));
   assert.ok(entries.has("recovery-kit/RECOVERY_KIT.md"));
+  assert.ok(entries.has("source/core.js"));
+  assert.ok(entries.has("source/zip.min.js"));
+  await assert.rejects(universal.readZip(blob, "WrongArchive123!"), /kata sandi ZIP salah atau arsip rusak/i);
   const mediaIndex = JSON.parse(new TextDecoder().decode(entries.get("database/media-index.json")));
   const galleryIndex = mediaIndex.find(item => item.id === galleryMediaId);
   assert.equal(galleryIndex.decryptedForUniversalArchive, true);
@@ -59,13 +64,13 @@ test("Universal ZIP is readable, hash-validated, preserves stores/relations/medi
   assert.equal(entries.get(plaintextPath).byteLength, namedImage().size);
   assert.deepEqual([...entries.get(plaintextPath).slice(0, 3)], [0xff, 0xd8, 0xff]);
 
-  const prepared = await universal.prepareRestore(blob, { galleryPassword });
+  const prepared = await universal.prepareRestore(blob, { password: archivePassword, galleryPassword });
   assert.equal(prepared.mediaCount, 2);
   assert.equal(prepared.snapshot.stores.contacts.find(row => row.id === "contact-universal").photoMediaId, contactMediaId);
   const restoredGalleryMedia = prepared.snapshot.media.find(item => item.id === galleryMediaId);
   assert.equal(restoredGalleryMedia.gallery.encrypted, true);
   assert.equal(restoredGalleryMedia.size, namedImage().size + 16);
-  await assert.rejects(universal.prepareRestore(blob, { galleryPassword: "WrongPass123" }), /sandi Galeri salah/i);
+  await assert.rejects(universal.prepareRestore(blob, { password: "WrongArchive123!", galleryPassword }), /kata sandi ZIP salah atau arsip rusak/i);
 
   await core.records.put({ id: "universal-note", module: "Catatan", title: "Changed after backup", body: "new", created: 3 });
   await gallery.remove(galleryMediaId);
@@ -81,7 +86,7 @@ test("Universal ZIP is readable, hash-validated, preserves stores/relations/medi
   const damagedBytes = new Uint8Array(await blob.arrayBuffer());
   damagedBytes[40] ^= 0xff;
   const damaged = new Blob([damagedBytes], { type: "application/zip" });
-  await assert.rejects(universal.prepareRestore(damaged, { galleryPassword }));
+  await assert.rejects(universal.prepareRestore(damaged, { password: archivePassword, galleryPassword }));
   assert.equal((await core.records.get("universal-note")).title, "ZIP note");
   core.close();
 });
