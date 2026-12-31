@@ -100,7 +100,7 @@
 
   async function readRecoverySources() {
     const names = [
-      ".github/workflows/pages.yml", ".gitignore", "CHANGELOG.md", "DEVELOPMENT_PROGRESS.md",
+      "recovery-source-pages.yml", ".gitignore", "CHANGELOG.md", "DEVELOPMENT_PROGRESS.md",
       "TESTING.md", "package.json", "package-lock.json", "scripts/build.js",
       "tests/calculator.test.js", "tests/contacts.test.js", "tests/core.test.js", "tests/debts.test.js",
       "tests/documents.test.js", "tests/family-tree.test.js", "tests/full-backup.test.js", "tests/gallery.test.js",
@@ -115,7 +115,8 @@
     for (const name of names) {
       const response = await fetch(new URL(`./recovery-source/${name}`, document.baseURI));
       if (!response.ok) throw new Error(`Source recovery ${name} tidak tersedia (${response.status}).`);
-      result.push({ path: `source/${name}`, blob: await response.blob() });
+      const archivePath = name === "recovery-source-pages.yml" ? ".github/workflows/pages.yml" : name;
+      result.push({ path: `source/${archivePath}`, blob: await response.blob() });
     }
     return result;
   }
