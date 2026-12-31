@@ -31,74 +31,21 @@
     return path;
   }
 
-  function makeZip(files) {
-    if (!Array.isArray(files) || files.length > 65_534) throw new RangeError("Jumlah file melebihi kemampuan arsip ZIP standar.");
-    const localParts = [];
-    const centralParts = [];
-    let offset = 0;
-    const seen = new Set();
-    return (async () => {
+  async function makeZip(files, password) {
+    if (!globalThis.zip?.ZipWriter || !globalThis.zip?.BlobWriter) throw new Error("Komponen ZIP AES belum termuat. Muat ulang AKIRA LIFE.");
+    if (typeof password !== "string" || password.length < 12) throw new TypeError("Kata sandi ZIP harus minimal 12 karakter.");
+    const writer = new zip.ZipWriter(new zip.BlobWriter("application/zip"), { bufferedWrite: true, useWebWorkers: false });
+    try {
       for (const file of files) {
-        const path = safePath(file.path);
-        if (seen.has(path)) throw new TypeError(`Path file ZIP duplikat: ${path}`);
-        seen.add(path);
-        const name = encoder.encode(path);
-        const data = file.blob instanceof Blob ? new Uint8Array(await file.blob.arrayBuffer()) : new Uint8Array(file.bytes);
-        if (data.length > 0xffffffff || offset > 0xffffffff) throw new RangeError("Arsip melebihi batas ZIP32; buat backup yang lebih kecil.");
-        const crc = crc32(data);
-        const local = new Uint8Array(30 + name.length);
-        const localView = new DataView(local.buffer);
-        u32(localView, 0, 0x04034b50);
-        u16(localView, 4, 20);
-        u16(localView, 6, 0x0800);
-        u16(localView, 8, 0);
-        u16(localView, 10, 0);
-        u16(localView, 12, 0);
-        u32(localView, 14, crc);
-        u32(localView, 18, data.length);
-        u32(localView, 22, data.length);
-        u16(localView, 26, name.length);
-        u16(localView, 28, 0);
-        local.set(name, 30);
-        localParts.push(local, data);
-
-        const central = new Uint8Array(46 + name.length);
-        const centralView = new DataView(central.buffer);
-        u32(centralView, 0, 0x02014b50);
-        u16(centralView, 4, 0x0314);
-        u16(centralView, 6, 20);
-        u16(centralView, 8, 0x0800);
-        u16(centralView, 10, 0);
-        u16(centralView, 12, 0);
-        u16(centralView, 14, 0);
-        u32(centralView, 16, crc);
-        u32(centralView, 20, data.length);
-        u32(centralView, 24, data.length);
-        u16(centralView, 28, name.length);
-        u16(centralView, 30, 0);
-        u16(centralView, 32, 0);
-        u16(centralView, 34, 0);
-        u16(centralView, 36, 0);
-        u32(centralView, 38, 0);
-        u32(centralView, 42, offset);
-        central.set(name, 46);
-        centralParts.push(central);
-        offset += local.length + data.length;
+        safePath(file.path);
+        const blob = file.blob instanceof Blob ? file.blob : new Blob([file.bytes]);
+        await writer.add(file.path, new zip.BlobReader(blob), { password, encryptionStrength: 3, compressionMethod: zip.CompressionMethod.STORE });
       }
-      const centralSize = centralParts.reduce((sum, part) => sum + part.length, 0);
-      if (files.length > 0xffff || offset > 0xffffffff || centralSize > 0xffffffff) throw new RangeError("Arsip melebihi batas ZIP32.");
-      const end = new Uint8Array(22);
-      const endView = new DataView(end.buffer);
-      u32(endView, 0, 0x06054b50);
-      u16(endView, 4, 0);
-      u16(endView, 6, 0);
-      u16(endView, 8, files.length);
-      u16(endView, 10, files.length);
-      u32(endView, 12, centralSize);
-      u32(endView, 16, offset);
-      u16(endView, 20, 0);
-      return new Blob([...localParts, ...centralParts, end], { type: "application/zip" });
-    })();
+      return await writer.close();
+    } catch (error) {
+      try { await writer.close(); } catch {}
+      throw error;
+    }
   }
 
   async function inflateRaw(data) {
@@ -111,63 +58,27 @@
     }
   }
 
-  async function readZip(blob) {
+  async function readZip(blob, password) {
     if (!(blob instanceof Blob) || blob.size < 22) throw new TypeError("File bukan ZIP yang valid.");
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    const view = new DataView(bytes.buffer);
-    const start = Math.max(0, bytes.length - 65_557);
-    let endOffset = -1;
-    for (let offset = bytes.length - 22; offset >= start; offset--) {
-      if (read32(view, offset) === 0x06054b50) { endOffset = offset; break; }
-    }
-    if (endOffset < 0) throw new TypeError("Directory akhir ZIP tidak ditemukan.");
-    const disk = read16(view, endOffset + 4);
-    const centralDisk = read16(view, endOffset + 6);
-    const diskEntries = read16(view, endOffset + 8);
-    const totalEntries = read16(view, endOffset + 10);
-    const centralSize = read32(view, endOffset + 12);
-    const centralOffset = read32(view, endOffset + 16);
-    const commentLength = read16(view, endOffset + 20);
-    if (disk || centralDisk || diskEntries !== totalEntries || totalEntries === 0xffff ||
-        centralOffset + centralSize > endOffset || endOffset + 22 + commentLength !== bytes.length) {
-      throw new TypeError("ZIP terpisah, ZIP64, atau struktur ZIP rusak tidak didukung.");
-    }
+    if (!globalThis.zip?.ZipReader || !globalThis.zip?.BlobReader) throw new Error("Komponen pembaca ZIP belum termuat. Muat ulang AKIRA LIFE.");
+    const reader = new zip.ZipReader(new zip.BlobReader(blob), { useWebWorkers: false });
     const files = new Map();
-    let cursor = centralOffset;
-    for (let index = 0; index < totalEntries; index++) {
-      if (cursor + 46 > bytes.length || read32(view, cursor) !== 0x02014b50) throw new TypeError("Directory ZIP rusak.");
-      const flags = read16(view, cursor + 8);
-      const method = read16(view, cursor + 10);
-      const expectedCrc = read32(view, cursor + 16);
-      const compressedSize = read32(view, cursor + 20);
-      const uncompressedSize = read32(view, cursor + 24);
-      const nameLength = read16(view, cursor + 28);
-      const extraLength = read16(view, cursor + 30);
-      const fileCommentLength = read16(view, cursor + 32);
-      const localOffset = read32(view, cursor + 42);
-      const recordLength = 46 + nameLength + extraLength + fileCommentLength;
-      if (cursor + recordLength > bytes.length || flags & 1 || flags & 0x40 ||
-          ![0, 8].includes(method) || compressedSize === 0xffffffff || uncompressedSize === 0xffffffff) {
-        throw new TypeError("Entry ZIP terenkripsi atau memakai fitur yang tidak didukung.");
+    try {
+      const entries = await reader.getEntries();
+      if (!entries.length || entries.length > 65534) throw new TypeError("Jumlah file ZIP tidak valid.");
+      for (const entry of entries) {
+        const path = safePath(entry.filename);
+        if (entry.directory) continue;
+        if (files.has(path)) throw new TypeError(`Path file ZIP duplikat: ${path}`);
+        if (entry.uncompressedSize > 1024 * 1024 * 1024) throw new RangeError(`File ${path} terlalu besar untuk divalidasi di browser.`);
+        try {
+          files.set(path, await entry.getData(new zip.Uint8ArrayWriter(), { password }));
+        } catch (error) {
+          throw new Error("Kata sandi ZIP salah atau arsip rusak.", { cause: error });
+        }
       }
-      const path = safePath(decoder.decode(bytes.subarray(cursor + 46, cursor + 46 + nameLength)));
-      if (files.has(path)) throw new TypeError(`Path file ZIP duplikat: ${path}`);
-      if (localOffset + 30 > bytes.length || read32(view, localOffset) !== 0x04034b50) throw new TypeError("Header file ZIP rusak.");
-      const localNameLength = read16(view, localOffset + 26);
-      const localExtraLength = read16(view, localOffset + 28);
-      const dataOffset = localOffset + 30 + localNameLength + localExtraLength;
-      const dataEnd = dataOffset + compressedSize;
-      if (dataEnd > bytes.length) throw new TypeError(`Isi file ${path} terpotong.`);
-      const localPath = decoder.decode(bytes.subarray(localOffset + 30, localOffset + 30 + localNameLength));
-      if (localPath !== path) throw new TypeError("Nama file ZIP tidak konsisten.");
-      const compressed = bytes.subarray(dataOffset, dataEnd);
-      const data = method === 0 ? compressed : await inflateRaw(compressed);
-      if (data.length !== uncompressedSize || crc32(data) !== expectedCrc) throw new TypeError(`Integritas file ${path} tidak valid.`);
-      files.set(path, data);
-      cursor += recordLength;
-    }
-    if (cursor !== centralOffset + centralSize) throw new TypeError("Ukuran directory ZIP tidak cocok.");
-    return files;
+      return files;
+    } finally { await reader.close(); }
   }
 
   async function digest(bytes) {
@@ -198,6 +109,7 @@
 
   function create(core, galleryService) {
     async function exportZip(options = {}) {
+      if (typeof options.password !== "string" || options.password.length < 12) throw new TypeError("Kata sandi arsip ZIP harus minimal 12 karakter.");
       const snapshot = await core.backup.snapshot();
       core.backup.validateSnapshot(snapshot);
       const decryptedGallery = await galleryService.exportDecryptedMedia(snapshot, options.galleryPassword || "");
@@ -276,8 +188,8 @@
         files: manifestEntries
       };
       files.push({ path: "manifest.json", bytes: jsonBytes(manifest) });
-      const blob = await makeZip(files);
-      const checked = await readZip(blob);
+      const blob = await makeZip(files, options.password);
+      const checked = await readZip(blob, options.password);
       const checkedManifest = JSON.parse(decoder.decode(checked.get("manifest.json")));
       if (checkedManifest.format !== FORMAT || checkedManifest.files.length !== manifestEntries.length) {
         throw new Error("Validasi hasil ZIP gagal.");
@@ -292,7 +204,7 @@
     }
 
     async function prepareRestore(blob, options = {}) {
-      const files = await readZip(blob);
+      const files = await readZip(blob, options.password);
       const manifestBytes = files.get("manifest.json");
       const schemaBytes = files.get("schema.json");
       const readmeBytes = files.get("README.txt");
