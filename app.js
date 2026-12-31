@@ -1,8 +1,13 @@
 const MODULES = [
-  ["Data Pribadi", "♙"], ["Dokumen", "▤"], ["Kontak", "♧"], ["Pohon Keluarga", "♣"],
-  ["Utang", "▤"], ["Piutang", "▣"], ["Kalkulator", "⌗"], ["Catatan", "▧"],
-  ["Jadwal", "▦"], ["AKIRA Studio", "✧"], ["Portofolio", "▱"], ["Galeri", "▧"]
+  ["Data Pribadi", "personal"], ["Dokumen", "documents"], ["Kontak", "contacts"], ["Pohon Keluarga", "family"],
+  ["Utang", "debt"], ["Piutang", "receivable"], ["Kalkulator", "calculator"], ["Catatan", "notes"],
+  ["Jadwal", "schedule"], ["AKIRA Studio", "studio"], ["Portofolio", "portfolio"], ["Galeri", "gallery"]
 ];
+const ICONS = {"personal":"<rect x=\"4\" y=\"5\" width=\"16\" height=\"14\" rx=\"3\"/><path d=\"M8 5V4a4 4 0 0 1 8 0v1M8 12h8M8 15h5\"/>","documents":"<path d=\"M7 3.5h7l4 4V20a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 20V5a1.5 1.5 0 0 1 1-1.5Z\"/><path d=\"M14 3.5V8h4M9 12h6M9 16h6\"/>","contacts":"<circle cx=\"9\" cy=\"8\" r=\"3\"/><path d=\"M3.5 19a5.5 5.5 0 0 1 11 0M16 6.5a2.5 2.5 0 0 1 0 5M17 14a4.5 4.5 0 0 1 3.5 4.4\"/>","family":"<circle cx=\"12\" cy=\"5\" r=\"2.5\"/><circle cx=\"5\" cy=\"18\" r=\"2.5\"/><circle cx=\"19\" cy=\"18\" r=\"2.5\"/><path d=\"M12 7.5v4M5 15.5v-4h14v4M12 11.5v3\"/>","debt":"<rect x=\"3\" y=\"6\" width=\"18\" height=\"14\" rx=\"3\"/><path d=\"M3 10h18M7 15h4M16 3l3 3-3 3\"/>","receivable":"<rect x=\"3\" y=\"6\" width=\"18\" height=\"14\" rx=\"3\"/><path d=\"M3 10h18M7 15h4M16 9l-3-3 3-3\"/>","calculator":"<rect x=\"5\" y=\"3\" width=\"14\" height=\"18\" rx=\"3\"/><rect x=\"8\" y=\"6\" width=\"8\" height=\"3\" rx=\"1\"/><path d=\"M8 13h2m4 0h2M8 17h2m4 0h2\"/>","notes":"<path d=\"M6 3.5h12A1.5 1.5 0 0 1 19.5 5v14a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 19V5A1.5 1.5 0 0 1 6 3.5Z\"/><path d=\"M8 8h8M8 12h8M8 16h5\"/>","schedule":"<rect x=\"3.5\" y=\"5\" width=\"17\" height=\"16\" rx=\"2.5\"/><path d=\"M7.5 3v4M16.5 3v4M3.5 9.5h17M8 13h3m2 0h3m-8 4h3\"/>","studio":"<path d=\"m12 2 2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2L12 2Z\"/><path d=\"m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z\"/>","portfolio":"<rect x=\"3\" y=\"7\" width=\"18\" height=\"13\" rx=\"2.5\"/><path d=\"M8 7V5.5A1.5 1.5 0 0 1 9.5 4h5A1.5 1.5 0 0 1 16 5.5V7M3 12h18M10 12v2h4v-2\"/>","gallery":"<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2.5\"/><circle cx=\"8.5\" cy=\"9\" r=\"1.5\"/><path d=\"m4 17 5-5 3.5 3 2.5-2 5 4\"/>","home":"<path d=\"m3 10 9-7 9 7v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 20V10Z\"/><path d=\"M9 21v-7h6v7\"/>","activity":"<path d=\"M3 12h4l2.2-6 4.6 12 2.2-6H21\"/><circle cx=\"12\" cy=\"12\" r=\"9\"/>","search":"<circle cx=\"10.8\" cy=\"10.8\" r=\"6.8\"/><path d=\"m16 16 5 5\"/>","profile":"<circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M4 21a8 8 0 0 1 16 0\"/>"};
+function appIcon(name, className = "") {
+  const paths = ICONS[name] || "";
+  return `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
+}
 const LEGACY_KEY = "akira-life-lite-v1";
 const PRIVATE_MODULE = "Data Pribadi";
 const storage = globalThis.AkiraCore;
@@ -156,7 +161,7 @@ function renderHome() {
     if (!item) return;
     const button = document.createElement("button");
     button.className = "module";
-    button.innerHTML = `<span class="module-icon">${item[1]}</span><span>${esc(name)}</span>`;
+    button.innerHTML = `<span class="module-icon module-icon-${item[1]}">${appIcon(item[1])}</span><span>${esc(name)}</span>`;
     button.onclick = () => openModule(name);
     grid.append(button);
   });
