@@ -40,7 +40,7 @@ test("service worker precaches the subpath shell and falls back to the app offli
   const cache = {
     put: async (key, response) => cacheEntries.set(typeof key === "string" ? key : key.url, response.clone())
   };
-  const cacheNames = new Set(["akira-life-shell-v17", "akira-life-shell-v19", "other-app-cache"]);
+  const cacheNames = new Set(["akira-life-shell-v17", "akira-life-shell-v20", "other-app-cache"]);
   const caches = {
     open: async name => { cacheNames.add(name); return cache; },
     match: async key => cacheEntries.get(typeof key === "string" ? key : key.url),
