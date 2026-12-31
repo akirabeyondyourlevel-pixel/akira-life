@@ -136,7 +136,8 @@ function dateLabel() {
 
 function updateHeader() {
   document.getElementById("greeting").textContent = `Halo${db.settings.name ? `, ${db.settings.name}` : ""} 👋`;
-  document.getElementById("today").textContent = dateLabel();
+  installBackNavigation();
+document.getElementById("today").textContent = dateLabel();
   document.getElementById("summaryDate").textContent = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short" }).format(new Date());
   document.body.classList.toggle("dark", Boolean(db.settings.dark));
 }
@@ -5452,10 +5453,22 @@ async function deleteRecord(name, id) {
 }
 
 function openModal() {
-  document.getElementById("modal").classList.remove("hidden");
+  const modal = document.getElementById("modal");
+  if (modal.classList.contains("hidden") && typeof history !== "undefined") {
+    const view = document.getElementById("view");
+    if (!view.classList.contains("hidden") && !history.state?.akiraLifeRoute && !history.state?.akiraLifeModal) {
+      history.pushState({ akiraLifeRoute: true }, "", location.href);
+    }
+    history.pushState({ akiraLifeModal: true, previousState: history.state || { akiraLifeHome: true } }, "", location.href);
+  }
+  modal.classList.remove("hidden");
 }
 
 function closeModal() {
+  const modal = document.getElementById("modal");
+  if (!modal.classList.contains("hidden") && typeof history !== "undefined" && history.state?.akiraLifeModal) {
+    history.replaceState(history.state.previousState || { akiraLifeHome: true }, "", location.href);
+  }
   if (activeDocumentUrl) URL.revokeObjectURL(activeDocumentUrl);
   activeDocumentUrl = null;
   if (activeContactUrl) URL.revokeObjectURL(activeContactUrl);
@@ -5472,6 +5485,49 @@ function closeModal() {
   const body = document.getElementById("modalBody");
   body.replaceChildren();
   body.onclick = null;
+}
+
+
+// Android/browser Back navigation: close the topmost layer before leaving the app.
+function installBackNavigation() {
+  if (typeof history === "undefined" || typeof window === "undefined") return;
+  if (!history.state?.akiraLifeHome) {
+    history.replaceState({ akiraLifeHome: true }, "", location.href);
+  }
+
+  const view = document.getElementById("view");
+  const observer = new MutationObserver(() => {
+    if (view.classList.contains("hidden")) return;
+    if (!history.state?.akiraLifeRoute && !history.state?.akiraLifeModal) {
+      history.pushState({ akiraLifeRoute: true }, "", location.href);
+    }
+  });
+  observer.observe(view, { attributes: true, attributeFilter: ["class"] });
+
+  window.addEventListener("popstate", () => {
+    const modal = document.getElementById("modal");
+    if (!modal.classList.contains("hidden")) {
+      closeModal();
+      return;
+    }
+    if (!view.classList.contains("hidden")) {
+      showHome();
+    }
+  });
+
+  window.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    const modal = document.getElementById("modal");
+    if (!modal.classList.contains("hidden")) {
+      event.preventDefault();
+      closeModal();
+      return;
+    }
+    if (!view.classList.contains("hidden")) {
+      event.preventDefault();
+      showHome();
+    }
+  });
 }
 
 document.getElementById("closeModal").onclick = closeModal;
