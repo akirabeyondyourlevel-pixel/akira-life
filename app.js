@@ -10,6 +10,8 @@ function appIcon(name, className = "") {
 }
 const LEGACY_KEY = "akira-life-lite-v1";
 const PRIVATE_MODULE = "Data Pribadi";
+const PROFILE_ICONS = {"theme":"<circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42\"/>","backup":"<path d=\"M12 16V3m-5 5 5-5 5 5\"/><path d=\"M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5\"/>","restore":"<path d=\"M12 3v13m-5-5 5 5 5-5\"/><path d=\"M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4\"/>","archive":"<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2.5\"/><path d=\"M3 9h18M10 13h4\"/>","user":"<circle cx=\"12\" cy=\"8\" r=\"3.5\"/><path d=\"M4.5 20a7.5 7.5 0 0 1 15 0\"/>","lock":"<rect x=\"4\" y=\"10\" width=\"16\" height=\"11\" rx=\"2.5\"/><path d=\"M8 10V7a4 4 0 0 1 8 0v3m-4 5v2\"/>","key":"<circle cx=\"8\" cy=\"15\" r=\"4\"/><path d=\"m11 12 8-8 2 2-2 2 2 2-3 3-2-2-2 2\"/>"};
+function profileIcon(name) { return `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">${PROFILE_ICONS[name] || ""}</svg>`; }
 const storage = globalThis.AkiraCore;
 const vaultService = globalThis.AkiraVault && storage ? globalThis.AkiraVault.create(storage) : null;
 const documentsService = globalThis.AkiraDocuments && storage ? globalThis.AkiraDocuments.create(storage) : null;
@@ -527,7 +529,7 @@ async function openVault() {
     const view = document.getElementById("view");
     view.classList.remove("hidden");
     document.querySelectorAll(".nav-item").forEach(button => button.classList.remove("active"));
-    view.innerHTML = `<div class="view-title"><button class="back" id="backHome">←</button><h1>Personal Vault</h1></div>
+    view.innerHTML = `<div class="view-title"><button class="back" id="backHome"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18 9 12l6-6M9 12h11"/></svg></button><h1>Personal Vault</h1></div>
       <div class="vault-toolbar">
         <input class="searchbox" id="vaultSearch" type="search" placeholder="Cari di Personal Vault..." aria-label="Cari data vault">
         <button class="secondary" id="vaultFavorites" aria-pressed="false">☆ Favorit</button>
@@ -896,7 +898,7 @@ async function openDocuments(options = {}) {
     const view = document.getElementById("view");
     view.classList.remove("hidden");
     document.querySelectorAll(".nav-item").forEach(button => button.classList.remove("active"));
-    view.innerHTML = `<div class="view-title"><button class="back" id="documentsBack">←</button><h1>Dokumen</h1></div>
+    view.innerHTML = `<div class="view-title"><button class="back" id="documentsBack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18 9 12l6-6M9 12h11"/></svg></button><h1>Dokumen</h1></div>
       <div class="documents-toolbar">
         <input class="searchbox" id="documentsSearch" type="search" placeholder="Cari nama atau kategori…" aria-label="Cari dokumen">
         <select class="searchbox" id="documentsCategoryFilter" aria-label="Filter kategori"><option value="">Semua kategori</option>${documentCategories.map(category => `<option value="${esc(category.id)}">${esc(category.name)}</option>`).join("")}</select>
@@ -1383,7 +1385,7 @@ async function openContacts(options = {}) {
     const view = document.getElementById("view");
     view.classList.remove("hidden");
     document.querySelectorAll(".nav-item").forEach(button => button.classList.remove("active"));
-    view.innerHTML = `<div class="view-title"><button class="back" id="contactsBack">←</button><h1>Kontak</h1></div>
+    view.innerHTML = `<div class="view-title"><button class="back" id="contactsBack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18 9 12l6-6M9 12h11"/></svg></button><h1>Kontak</h1></div>
       <div class="contacts-toolbar">
         <input class="searchbox" id="contactsSearch" type="search" placeholder="Cari nama, telepon, email…" aria-label="Cari kontak">
         <select class="searchbox" id="contactsCategoryFilter" aria-label="Filter kategori"><option value="">Semua kategori</option>${contactCategories.map(category => `<option value="${esc(category.id)}">${esc(category.name)}</option>`).join("")}</select>
@@ -1786,7 +1788,7 @@ async function openFamilyTree(options = {}) {
     const view = document.getElementById("view");
     view.classList.remove("hidden");
     document.querySelectorAll(".nav-item").forEach(button => button.classList.remove("active"));
-    view.innerHTML = `<div class="view-title"><button class="back" id="familyTreeBack" aria-label="Kembali">←</button><h1>Pohon Keluarga</h1></div>
+    view.innerHTML = `<div class="view-title"><button class="back" id="familyTreeBack" aria-label="Kembali"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18 9 12l6-6M9 12h11"/></svg></button><h1>Pohon Keluarga</h1></div>
       <div class="family-tree-toolbar">
         <input class="searchbox" id="familyTreeSearch" type="search" placeholder="Cari nama, tempat lahir, catatan…" aria-label="Cari anggota keluarga" value="${esc(familyTreeQuery)}">
         <select class="searchbox" id="familyTreeStatus" aria-label="Filter status"><option value="">Semua status</option><option value="alive">Masih hidup</option><option value="deceased">Telah meninggal</option></select>
@@ -2240,7 +2242,7 @@ async function openLedger(type, options = {}) {
     const view = document.getElementById("view");
     view.classList.remove("hidden");
     document.querySelectorAll(".nav-item").forEach(button => button.classList.remove("active"));
-    view.innerHTML = `<div class="view-title"><button class="back" id="${prefix}Back">←</button><h1>${config.title}</h1></div>
+    view.innerHTML = `<div class="view-title"><button class="back" id="${prefix}Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18 9 12l6-6M9 12h11"/></svg></button><h1>${config.title}</h1></div>
       <div id="${prefix}ModuleSummary" class="debt-module-summary"></div>
       <div class="debt-toolbar">
         <input class="searchbox" id="${prefix}Search" type="search" placeholder="Cari nama atau keterangan…" aria-label="Cari ${config.title.toLocaleLowerCase()}">
@@ -2545,7 +2547,7 @@ async function openCalculator(options = {}) {
     const view = document.getElementById("view");
     view.classList.remove("hidden");
     document.querySelectorAll(".nav-item").forEach(button => button.classList.remove("active"));
-    view.innerHTML = `<div class="view-title"><button class="back" id="calculatorBack">←</button><h1>Kalkulator</h1></div>
+    view.innerHTML = `<div class="view-title"><button class="back" id="calculatorBack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18 9 12l6-6M9 12h11"/></svg></button><h1>Kalkulator</h1></div>
       <div class="calculator-tabs" role="tablist" aria-label="Fitur kalkulator">
         <button type="button" role="tab" data-calculator-tab="calculator">Kalkulator</button>
         <button type="button" role="tab" data-calculator-tab="finance">Keuangan</button>
@@ -2941,7 +2943,7 @@ async function openSchedule(options = {}) {
     const view = document.getElementById("view");
     view.classList.remove("hidden");
     document.querySelectorAll(".nav-item").forEach(button => button.classList.remove("active"));
-    view.innerHTML = `<div class="view-title"><button class="back" id="scheduleBack" aria-label="Kembali ke beranda">←</button><h1>Jadwal</h1></div>
+    view.innerHTML = `<div class="view-title"><button class="back" id="scheduleBack" aria-label="Kembali ke beranda"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18 9 12l6-6M9 12h11"/></svg></button><h1>Jadwal</h1></div>
       <section class="schedule-notice" id="schedulePermissionNotice" role="status"></section>
       <div class="schedule-toolbar">
         <input class="searchbox" id="scheduleSearch" type="search" placeholder="Cari judul, deskripsi, lokasi, kategori…" aria-label="Cari jadwal">
@@ -3724,7 +3726,7 @@ async function drawStudio() {
       ${brandNotes.length ? brandNotes.map(note => `<article class="card studio-note-card"><div><strong>${esc(note.title)}</strong><small>${esc(new Date(note.updatedAt).toLocaleString("id-ID"))}</small><p>${esc(note.content)}</p></div><div class="record-actions"><button class="mini" data-studio-note-edit="${esc(note.id)}" ${workspaceArchived ? "disabled" : ""}>Edit</button><button class="mini danger" data-studio-note-delete="${esc(note.id)}">Hapus</button></div></article>`).join("") : '<div class="empty-state"><strong>Belum ada catatan brand</strong><p>Catat referensi, strategi, dan ide khusus workspace ini.</p></div>'}</section>` : ""}
     ${studioTab === "assets" || studioTab === "overview" ? `<section class="studio-section"><div class="section-head"><h2>Aset brand</h2><button class="text-btn" data-studio-asset-new ${workspaceArchived ? "disabled" : ""}>＋ Unggah</button></div>${await drawStudioAssets(current.id)}</section>` : ""}
   ` : "";
-  view.innerHTML = `<div class="view-title"><button class="back" data-studio-home>←</button><h1>AKIRA Studio</h1><button class="primary" data-studio-workspace-new>＋ Workspace</button></div>
+  view.innerHTML = `<div class="view-title"><button class="back" data-studio-home><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18 9 12l6-6M9 12h11"/></svg></button><h1>AKIRA Studio</h1><button class="primary" data-studio-workspace-new>＋ Workspace</button></div>
     ${current ? `<div class="studio-breadcrumb"><button class="text-btn" data-studio-home>Semua workspace</button><span>›</span><strong>${esc(current.name)}</strong></div>${workspaceView}` : `
       <section class="studio-summary-grid">
         <div class="card"><small>Workspace</small><strong>${summary.workspaces.length}</strong></div><div class="card"><small>Proyek</small><strong>${summary.projectCount}</strong></div>
@@ -4226,7 +4228,7 @@ async function openNotes(options = {}) {
     const view = document.getElementById("view");
     view.classList.remove("hidden");
     document.querySelectorAll(".nav-item").forEach(button => button.classList.remove("active"));
-    view.innerHTML = `<div class="view-title"><button class="back" id="notesBack">←</button><h1>Catatan</h1></div>
+    view.innerHTML = `<div class="view-title"><button class="back" id="notesBack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18 9 12l6-6M9 12h11"/></svg></button><h1>Catatan</h1></div>
       <div class="notes-toolbar">
         <input class="searchbox" id="notesSearch" type="search" placeholder="Cari judul, isi, kategori, atau folder…" aria-label="Cari catatan">
         <select class="searchbox" id="notesCategoryFilter" aria-label="Filter kategori"><option value="">Semua kategori</option>${noteCategories.map(category => `<option value="${esc(category.id)}">${esc(category.name)}</option>`).join("")}</select>
@@ -4376,7 +4378,7 @@ async function openNoteEditor(noteId = "") {
     const view = document.getElementById("view");
     view.classList.remove("hidden");
     document.getElementById("main").classList.add("hidden");
-    view.innerHTML = `<div class="view-title"><button class="back" id="noteEditorBack" aria-label="Kembali ke daftar catatan">←</button><h1>${note ? "Edit catatan" : "Catatan baru"}</h1></div>
+    view.innerHTML = `<div class="view-title"><button class="back" id="noteEditorBack" aria-label="Kembali ke daftar catatan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18 9 12l6-6M9 12h11"/></svg></button><h1>${note ? "Edit catatan" : "Catatan baru"}</h1></div>
       <div class="note-save-status" id="noteSaveStatus" role="status">Semua perubahan tersimpan</div>
       <form id="noteEditorForm" class="note-editor">
         <div class="field"><label for="noteTitleInput">Judul</label><input id="noteTitleInput" maxlength="200" required placeholder="Contoh: Ide untuk akhir pekan" value="${esc(note?.title || "")}"></div>
@@ -4627,7 +4629,7 @@ async function openPortfolio(options = {}) {
     document.getElementById("main").classList.add("hidden");
     view.classList.remove("hidden");
     document.querySelectorAll(".nav-item").forEach(button => button.classList.remove("active"));
-    view.innerHTML = `<div class="view-title"><button class="back" id="portfolioBack">←</button><h1>Portofolio Karya</h1></div>
+    view.innerHTML = `<div class="view-title"><button class="back" id="portfolioBack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18 9 12l6-6M9 12h11"/></svg></button><h1>Portofolio Karya</h1></div>
       <div class="portfolio-toolbar">
         <input class="searchbox" id="portfolioSearch" type="search" placeholder="Cari judul, deskripsi, kategori, atau tag…" aria-label="Cari karya">
         <select class="searchbox" id="portfolioCategoryFilter" aria-label="Filter kategori"><option value="">Semua kategori</option>${portfolioCategories.map(category => `<option value="${esc(category.id)}">${esc(category.name)}</option>`).join("")}</select>
@@ -4993,7 +4995,7 @@ async function openGallery(options = {}) {
 
 function drawGalleryGate(isSetup) {
   const view = document.getElementById("view");
-  view.innerHTML = `<div class="view-title"><button class="back" id="galleryBack">←</button><h1>Galeri Pribadi</h1></div>
+  view.innerHTML = `<div class="view-title"><button class="back" id="galleryBack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18 9 12l6-6M9 12h11"/></svg></button><h1>Galeri Pribadi</h1></div>
     <section class="card gallery-gate">
       <span class="empty-state-icon">▣</span>
       <h2>${isSetup ? "Buat sandi internal" : "Galeri terkunci"}</h2>
@@ -5067,7 +5069,7 @@ async function drawGallery() {
       <div class="gallery-item-actions"><button class="mini" data-gallery-favorite="${esc(item.id)}">${item.favorite ? "★ Favorit" : "☆ Favorit"}</button><button class="mini" data-gallery-albums="${esc(item.id)}">Album</button></div>
     </article>`).join("");
     const selectedCount = gallerySelection.size;
-    view.innerHTML = `<div class="view-title"><button class="back" id="galleryBack">←</button><h1>Galeri Pribadi</h1><button class="mini" id="galleryLock">Kunci</button></div>
+    view.innerHTML = `<div class="view-title"><button class="back" id="galleryBack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18 9 12l6-6M9 12h11"/></svg></button><h1>Galeri Pribadi</h1><button class="mini" id="galleryLock">Kunci</button></div>
       ${usage}
       <div class="gallery-tabs"><button data-gallery-tab="timeline" aria-selected="${galleryTab === "timeline"}">Timeline</button><button data-gallery-tab="albums" aria-selected="${galleryTab === "albums"}">Album (${galleryAlbums.length})</button></div>
       ${galleryTab === "timeline" ? `<div class="gallery-toolbar">
@@ -5369,7 +5371,7 @@ async function openModule(name) {
     const view = document.getElementById("view");
     view.classList.remove("hidden");
     document.querySelectorAll(".nav-item").forEach(button => button.classList.remove("active"));
-    view.innerHTML = `<div class="view-title"><button class="back" id="backHome">←</button><h1>${esc(name)}</h1></div>
+    view.innerHTML = `<div class="view-title"><button class="back" id="backHome"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18 9 12l6-6M9 12h11"/></svg></button><h1>${esc(name)}</h1></div>
       <div class="action-row"><input class="searchbox" id="moduleSearch" placeholder="Cari ${esc(name.toLowerCase())}..."><button class="primary" id="addRecord">＋ Tambah</button></div>
       <div id="recordsList">${recordMarkup(db.records[name] || [])}</div>`;
     document.getElementById("backHome").onclick = showHome;
@@ -5650,17 +5652,17 @@ function profile() {
   document.getElementById("main").classList.add("hidden");
   const view = document.getElementById("view");
   view.classList.remove("hidden");
-  view.innerHTML = `<div class="view-title"><button class="back" id="profileBack">←</button><h1>Profil & Pengaturan</h1></div>
+  view.innerHTML = `<div class="view-title"><button class="back" id="profileBack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18 9 12l6-6M9 12h11"/></svg></button><h1>Profil & Pengaturan</h1></div>
     <div class="card"><h2>AKIRA LIFE</h2><p class="muted">Ruang pribadi untuk mengelola kehidupan sehari-hari.</p></div>
     <div class="profile-grid">
-      <button class="profile-option" id="themeToggle"><strong>☼ Tema</strong><small>Ganti Light / Dark Mode</small></button>
-      <button class="profile-option" id="backupProfile"><strong>⇧ Backup terenkripsi</strong><small>Ekspor seluruh database dan media</small></button>
-      <button class="profile-option" id="restoreProfile"><strong>↧ Pulihkan data</strong><small>Impor backup AKIRA LIFE atau JSON lama</small></button>
-      <button class="profile-option" id="backupUniversalProfile"><strong>⇧ Backup ZIP universal</strong><small>Arsip standar berisi JSON dan media asli</small></button>
-      <button class="profile-option" id="restoreUniversalProfile"><strong>↧ Pulihkan ZIP universal</strong><small>Validasi lalu pulihkan seluruh database</small></button>
-      <button class="profile-option" id="editName"><strong>♙ Nama pengguna</strong><small>Atur sapaan beranda</small></button>
-      <button class="profile-option" id="lockVault"><strong>▣ Kunci Personal Vault</strong><small>Kunci dan kosongkan data vault dari tampilan</small></button>
-      <button class="profile-option" id="recoverVault"><strong>↻ Pulihkan akses Vault</strong><small>Ganti kata sandi menggunakan kunci pemulihan</small></button>
+      <button class="profile-option" id="themeToggle"><span class="profile-option-icon tone-theme">${profileIcon("theme")}</span><span class="profile-option-copy"><strong>Tema</strong><small>Ganti Light / Dark Mode</small></span></button>
+      <button class="profile-option" id="backupProfile"><span class="profile-option-icon tone-backup">${profileIcon("backup")}</span><span class="profile-option-copy"><strong>Backup terenkripsi</strong><small>Ekspor seluruh database dan media</small></span></button>
+      <button class="profile-option" id="restoreProfile"><span class="profile-option-icon tone-restore">${profileIcon("restore")}</span><span class="profile-option-copy"><strong>Pulihkan data</strong><small>Impor backup AKIRA LIFE atau JSON lama</small></span></button>
+      <button class="profile-option" id="backupUniversalProfile"><span class="profile-option-icon tone-archive">${profileIcon("archive")}</span><span class="profile-option-copy"><strong>Backup ZIP universal</strong><small>Arsip standar berisi JSON dan media asli</small></span></button>
+      <button class="profile-option" id="restoreUniversalProfile"><span class="profile-option-icon tone-restore">${profileIcon("restore")}</span><span class="profile-option-copy"><strong>Pulihkan ZIP universal</strong><small>Validasi lalu pulihkan seluruh database</small></span></button>
+      <button class="profile-option" id="editName"><span class="profile-option-icon tone-user">${profileIcon("user")}</span><span class="profile-option-copy"><strong>Nama pengguna</strong><small>Atur sapaan beranda</small></span></button>
+      <button class="profile-option" id="lockVault"><span class="profile-option-icon tone-lock">${profileIcon("lock")}</span><span class="profile-option-copy"><strong>Kunci Personal Vault</strong><small>Kunci dan kosongkan data vault dari tampilan</small></span></button>
+      <button class="profile-option" id="recoverVault"><span class="profile-option-icon tone-key">${profileIcon("key")}</span><span class="profile-option-copy"><strong>Pulihkan akses Vault</strong><small>Ganti kata sandi menggunakan kunci pemulihan</small></span></button>
     </div>
     <div class="card"><h2>Penyimpanan lokal</h2><p class="muted">Database dan media tersimpan di IndexedDB pada perangkat ini. Data tidak disinkronkan ke server.</p><p class="muted" id="storageEstimate">Memeriksa penggunaan penyimpanan…</p></div>`;
   document.getElementById("profileBack").onclick = showHome;
@@ -5827,7 +5829,7 @@ document.querySelector('[data-tab="search"]').onclick = () => {
   document.getElementById("main").classList.add("hidden");
   const view = document.getElementById("view");
   view.classList.remove("hidden");
-  view.innerHTML = `<div class="view-title"><button class="back" id="searchBack">←</button><h1>Pencarian</h1></div><input class="searchbox" id="globalSearch" placeholder="Cari di seluruh AKIRA LIFE..."><div id="searchResults"></div>`;
+  view.innerHTML = `<div class="view-title"><button class="back" id="searchBack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18 9 12l6-6M9 12h11"/></svg></button><h1>Pencarian</h1></div><input class="searchbox" id="globalSearch" placeholder="Cari di seluruh AKIRA LIFE..."><div id="searchResults"></div>`;
   document.getElementById("searchBack").onclick = showHome;
   document.getElementById("searchResults").onclick = event => {
     if (!(event.target instanceof Element)) return;
