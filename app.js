@@ -2640,7 +2640,8 @@ function renderBasicCalculator(panel) {
     document.getElementById("calculatorResult").textContent = "";
     document.getElementById("copyCalculatorResult").disabled = true;
     document.getElementById("calculatorMessage").textContent = "Gunakan +, −, ×, ÷, %, desimal, dan tanda kurung.";
-    input.focus();
+    // Keep focus on the activated keypad button; focusing a text control on Android
+    // can invoke the system IME even when inputmode="none" is inconsistently handled.
   };
   document.getElementById("copyCalculatorResult").onclick = () => {
     if (calculatorResult !== null) void copyCalculatorText(calculatorResult, "Hasil");
