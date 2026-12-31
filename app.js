@@ -136,8 +136,7 @@ function dateLabel() {
 
 function updateHeader() {
   document.getElementById("greeting").textContent = `Halo${db.settings.name ? `, ${db.settings.name}` : ""} 👋`;
-  installBackNavigation();
-document.getElementById("today").textContent = dateLabel();
+  document.getElementById("today").textContent = dateLabel();
   document.getElementById("summaryDate").textContent = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short" }).format(new Date());
   document.body.classList.toggle("dark", Boolean(db.settings.dark));
 }
@@ -5899,6 +5898,7 @@ window.addEventListener("pagehide", () => {
   clearPortfolioUrls();
   leaveGallery();
 });
+installBackNavigation();
 start();
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(error => console.error("Service worker registration failed", error)));
