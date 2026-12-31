@@ -103,6 +103,10 @@ test("Beranda bottom navigation returns to the home dashboard", async () => {
   const html = await read("index.html");
   const app = await read("app.js");
   assert.match(html, /<button class="nav-item active" data-tab="home"/);
+  assert.match(html, /brand-mark/);
+  assert.match(html, /class="nav-icon"/);
+  assert.match(app, /module-icon-\$\{item\[1\]\}/);
+  assert.match(app, /function appIcon\(name, className = ""\)/);
   assert.match(app, /document\.addEventListener\("click", event => \{[\s\S]*?target\.closest\('\[data-tab="home"\]'\)[\s\S]*?showHome\(\);[\s\S]*?\}, true\);/);
   assert.match(app, /function showHome\(skipDiscardConfirmation = false\)/);
   assert.match(app, /document\.getElementById\("main"\)\.classList\.remove\("hidden"\);[\s\S]*?document\.getElementById\("view"\)\.classList\.add\("hidden"\);/);
