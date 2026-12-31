@@ -211,7 +211,8 @@
         exportedAt: new Date().toISOString(),
         databaseVersion: core.DB_VERSION,
         modules: schema.modules,
-        encryptedGalleryMediaExportedDecrypted: decryptedGallery.size,\n      sourceFileCount: sourceFiles.length,
+        encryptedGalleryMediaExportedDecrypted: decryptedGallery.size,
+        sourceFileCount: sourceFiles.length,
         containsDecryptedPersonalVault: Boolean(options.vaultRecords),
         files: manifestEntries
       };
