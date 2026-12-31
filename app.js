@@ -21,6 +21,7 @@ const galleryService = globalThis.AkiraGallery && storage ? globalThis.AkiraGall
 const universalBackupService = globalThis.AkiraUniversalBackup && storage && galleryService
   ? globalThis.AkiraUniversalBackup.create(storage, galleryService)
   : null;
+const fullBackupService = globalThis.AkiraFullBackup && storage ? globalThis.AkiraFullBackup.create(storage) : null;
 const LEDGER_CONFIGS = {
   debt: { service: debtsService, title: "Utang", personField: "lenderName", dateField: "loanDate", partyLabel: "Pemberi pinjaman", amountLabel: "Jumlah utang awal", startDateLabel: "Tanggal pinjaman", startDateHelp: "Tanggal pinjaman", dashboardId: "debtDashboard", idOption: "debtId" },
   receivable: { service: receivablesService, title: "Piutang", personField: "borrowerName", dateField: "lentDate", partyLabel: "Peminjam", amountLabel: "Nominal awal", startDateLabel: "Tanggal uang dipinjamkan", dashboardId: "receivableDashboard" }
@@ -5704,73 +5705,34 @@ async function restore(event) {
 }
 
 async function exportUniversalBackup() {
-  if (!universalBackupService) {
-    toast("Backup ZIP universal tidak tersedia.");
-    return;
-  }
-  if (!confirm("Backup ZIP universal tidak dienkripsi sebagai arsip. Semua dokumen dan media selain Gallery yang dienkripsi, serta data database, dapat dibaca siapa pun yang memiliki ZIP. Gallery akan didekripsi hanya untuk dimasukkan ke arsip. Lanjutkan?")) return;
+  if (!fullBackupService) { toast("Layanan backup lengkap belum tersedia."); return; }
+  const password = await requestSecret("Buat backup terenkripsi", "Kata sandi backup (minimal 12 karakter)", { confirmation: true, minLength: 12 });
+  if (password === null) return;
   try {
-    let galleryPassword = "";
-    const galleryStatus = await galleryService.securityStatus();
-    if (galleryStatus.configured) {
-      galleryPassword = await requestSecret("Buka Gallery untuk backup", "Sandi internal Gallery");
-      if (galleryPassword === null) return;
-    }
-
-    let vaultRecords;
-    const vaultStatus = await storage.vault.status();
-    if (vaultStatus.configured && !vaultStatus.unlocked) {
-      const passphrase = await requestSecret("Buka Personal Vault untuk backup", "Sandi Personal Vault");
-      if (passphrase === null) return;
-      await storage.vault.unlock(passphrase);
-    }
-    if (vaultStatus.configured && storage.vault.isUnlocked()) {
-      const readableVault = await storage.records.list(PRIVATE_MODULE);
-      if (readableVault.length && confirm("Sertakan database/personal-vault.json yang berisi data Personal Vault tanpa enkripsi? Batalkan untuk tetap menyimpan record Vault terenkripsi saja.")) {
-        vaultRecords = readableVault;
-      }
-    }
-    const { blob } = await universalBackupService.exportZip({ galleryPassword, vaultRecords });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    const now = new Date();
-    const stamp = `${now.toISOString().slice(0, 10)}_${now.toISOString().slice(11, 19).replaceAll(":", "-")}`;
-    anchor.href = url;
-    anchor.download = `AKIRA_LIFE_BACKUP_${stamp}.zip`;
-    anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    toast("Backup ZIP universal dibuat dan diverifikasi.");
-  } catch (error) {
-    reportError(error);
-  }
+    const { blob, manifest } = await fullBackupService.exportFull(password);
+    const url = URL.createObjectURL(blob), anchor = document.createElement("a");
+    const stamp = new Date().toISOString().replaceAll(":", "-").replaceAll(".", "-");
+    anchor.href = url; anchor.download = `AKIRA_LIFE_FULL_BACKUP_${stamp}.zip`; anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    toast(`Backup lengkap terverifikasi: ${manifest.recordCount} record, ${manifest.mediaCount} media.`);
+  } catch (error) { reportError(error); }
 }
 
 async function restoreUniversalBackup(event) {
-  const input = event.target;
-  const file = input.files[0];
+  const input = event.target, file = input.files[0];
   if (!file) return;
   try {
-    if (!universalBackupService) throw new Error("Restore ZIP universal tidak tersedia.");
-    const inspection = await universalBackupService.inspect(file);
-    let galleryPassword = "";
-    if (inspection.galleryPasswordRequired) {
-      galleryPassword = await requestSecret("Pulihkan media Gallery", "Sandi Gallery dari backup");
-      if (galleryPassword === null) return;
-    }
-    const prepared = await universalBackupService.prepareRestore(file, { galleryPassword });
-    const sensitiveMessage = inspection.containsDecryptedPersonalVault
-      ? " ZIP ini juga memiliki Personal Vault plaintext; perlakukan arsip sebagai data sangat sensitif."
-      : "";
-    if (!confirm(`ZIP tervalidasi berisi ${prepared.snapshot.media.length} media. Seluruh database dan media lokal saat ini akan diganti.${sensitiveMessage} Lanjutkan?`)) return;
+    if (!fullBackupService) throw new Error("Layanan restore backup lengkap belum tersedia.");
+    const password = await requestSecret("Pulihkan backup lengkap", "Kata sandi backup");
+    if (password === null) return;
+    const prepared = await fullBackupService.prepareRestore(file, password);
+    if (!confirm(`Backup valid. Berisi ${prepared.recordCount} record dan ${prepared.mediaCount} media. Seluruh data AKIRA LIFE di perangkat ini akan diganti. Lanjutkan?`)) return;
     leaveGallery();
     await storage.backup.restore(prepared.snapshot);
     await reloadState();
-    toast("ZIP universal berhasil dipulihkan dan Gallery dienkripsi kembali.");
-  } catch (error) {
-    reportError(error);
-  } finally {
-    input.value = "";
-  }
+    toast("Backup lengkap berhasil dipulihkan. Data Vault dan Gallery tetap terenkripsi.");
+  } catch (error) { reportError(error); }
+  finally { input.value = ""; }
 }
 
 document.getElementById("backupBtn").onclick = backup;
