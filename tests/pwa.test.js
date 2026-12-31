@@ -80,7 +80,8 @@ test("service worker precaches the subpath shell and falls back to the app offli
   assert.ok([...cacheEntries.keys()].some(url => url.endsWith("/akira-life/schedule.js")));
   assert.ok([...cacheEntries.keys()].some(url => url.endsWith("/akira-life/studio.js")));
   assert.ok([...cacheEntries.keys()].some(url => url.endsWith("/akira-life/portfolio.js")));
-  assert.ok([...cacheEntries.keys()].some(url => url.endsWith("/akira-life/gallery.js")));\n  assert.ok([...cacheEntries.keys()].some(url => url.endsWith("/akira-life/zip.min.js")));
+  assert.ok([...cacheEntries.keys()].some(url => url.endsWith("/akira-life/gallery.js")));
+  assert.ok([...cacheEntries.keys()].some(url => url.endsWith("/akira-life/zip.min.js")));
   assert.ok([...cacheEntries.keys()].some(url => url.endsWith("/akira-life/universal-backup.js")));
   assert.ok([...cacheEntries.keys()].some(url => url.endsWith("/akira-life/RECOVERY_KIT.md")));
 
