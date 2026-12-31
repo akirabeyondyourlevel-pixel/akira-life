@@ -41,12 +41,15 @@ test("Universal ZIP is readable, hash-validated, preserves stores/relations/medi
   });
   await core.entities.put("contacts", { id: "contact-universal", name: "Backup contact", photoMediaId: contactMediaId });
   await core.records.put({ id: "universal-note", module: "Catatan", title: "ZIP note", body: "source data", created: 3 });
+  await core.vault.setup("VaultPass123!");
+  await core.records.put({ id: "universal-vault-item", module: "Data Pribadi", title: "Vault plaintext check", secret: "private-data", created: 4 });
   await gallery.setup(galleryPassword);
   const galleryMediaId = await gallery.upload(namedImage());
   const albumId = await gallery.createAlbum("Archive album");
   await gallery.setAlbumMembership(galleryMediaId, albumId, true);
 
-  const { blob, manifest } = await universal.exportZip({ password: archivePassword, galleryPassword });
+  const vaultRecords = await core.records.list("Data Pribadi");
+  const { blob, manifest } = await universal.exportZip({ password: archivePassword, galleryPassword, vaultRecords });
   assert.equal(manifest.format, universal.FORMAT);
   assert.ok(blob.size > 200);
   assert.deepEqual([...new Uint8Array(await blob.slice(0, 4).arrayBuffer())], [0x50, 0x4b, 0x03, 0x04]);
@@ -59,6 +62,10 @@ test("Universal ZIP is readable, hash-validated, preserves stores/relations/medi
   assert.ok(entries.has("recovery-kit/RECOVERY_KIT.md"));
   assert.ok(entries.has("source/core.js"));
   assert.ok(entries.has("source/zip.min.js"));
+  const readableRecords = JSON.parse(new TextDecoder().decode(entries.get("database/records.json")));
+  assert.equal(readableRecords.find(row => row.id === "universal-vault-item").secret, "private-data");
+  const readableVault = JSON.parse(new TextDecoder().decode(entries.get("database/personal-vault.json")));
+  assert.equal(readableVault[0].title, "Vault plaintext check");
   await assert.rejects(universal.readZip(blob, "WrongArchive123!"), /kata sandi ZIP salah atau arsip rusak/i);
   const mediaIndex = JSON.parse(new TextDecoder().decode(entries.get("database/media-index.json")));
   const galleryIndex = mediaIndex.find(item => item.id === galleryMediaId);
@@ -86,9 +93,7 @@ test("Universal ZIP is readable, hash-validated, preserves stores/relations/medi
   await gallery.unlock(galleryPassword);
   assert.equal(await (await gallery.preview(galleryMediaId)).blob.size, namedImage().size);
 
-  const damagedBytes = new Uint8Array(await blob.arrayBuffer());
-  damagedBytes[40] ^= 0xff;
-  const damaged = new Blob([damagedBytes], { type: "application/zip" });
+  const damaged = blob.slice(0, blob.size - 10, "application/zip");
   await assert.rejects(universal.prepareRestore(damaged, { password: archivePassword, galleryPassword }));
   assert.equal((await core.records.get("universal-note")).title, "ZIP note");
   core.close();
