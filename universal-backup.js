@@ -204,6 +204,9 @@
       for (const [name, content] of Object.entries(documentation)) {
         await addFile(`recovery-kit/${name}`, content, { type: "recovery-document" });
       }
+      for (const source of sourceFiles) {
+        await addFile(source.path, source.blob, { type: "application-source" });
+      }
 
       const manifest = {
         format: FORMAT,
