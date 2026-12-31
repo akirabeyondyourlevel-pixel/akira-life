@@ -5549,7 +5549,7 @@ document.getElementById("modal").onclick = event => {
 document.getElementById("quickAdd").onclick = () => {
   if (!confirmNoteDiscard()) return;
   leaveGallery();
-  const options = MODULES.map(item => `<button class="profile-option" data-module="${esc(item[0])}">${item[1]} ${esc(item[0])}</button>`).join("");
+  const options = MODULES.map(item => `<button class="profile-option" data-module="${esc(item[0])}"><span class="quick-add-icon">${appIcon(item[1])}</span><span>${esc(item[0])}</span></button>`).join("");
   document.getElementById("modalTitle").textContent = "Tambah ke menu";
   document.getElementById("modalBody").innerHTML = `<div class="profile-grid">${options}</div>`;
   openModal();
