@@ -98,6 +98,17 @@ test("service worker precaches the subpath shell and falls back to the app offli
 });
 
 
+
+test("Beranda bottom navigation returns to the home dashboard", async () => {
+  const html = await read("index.html");
+  const app = await read("app.js");
+  assert.match(html, /<button class="nav-item active" data-tab="home"/);
+  assert.match(app, /document\.querySelector\('\[data-tab="home"\]'\)\.onclick = \(\) => showHome\(\);/);
+  assert.match(app, /function showHome\(skipDiscardConfirmation = false\)/);
+  assert.match(app, /document\.getElementById\("main"\)\.classList\.remove\("hidden"\);[\s\S]*?document\.getElementById\("view"\)\.classList\.add\("hidden"\);/);
+  assert.match(app, /button\.dataset\.tab === "home"/);
+});
+
 test("Android Back closes modal first, then returns from module to home", async () => {
   const app = await read("app.js");
   assert.match(app, /function installBackNavigation\(\)/);
