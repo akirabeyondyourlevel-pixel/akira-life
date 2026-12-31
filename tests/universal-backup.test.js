@@ -54,6 +54,10 @@ test("Universal ZIP is readable, hash-validated, preserves stores/relations/medi
   assert.equal(manifest.format, universal.FORMAT);
   assert.ok(blob.size > 200);
   assert.deepEqual([...new Uint8Array(await blob.slice(0, 4).arrayBuffer())], [0x50, 0x4b, 0x03, 0x04]);
+  const physicalReader = new zip.ZipReader(new zip.BlobReader(blob), { useWebWorkers: false });
+  const physicalEntries = await physicalReader.getEntries();
+  assert.ok(physicalEntries.length > 0 && physicalEntries.every(entry => entry.filename.startsWith("AKIRA_LIFE_BACKUP/")));
+  await physicalReader.close();
   const entries = await universal.readZip(blob, archivePassword);
   assert.ok(entries.has("database/contacts.json"));
   assert.ok(entries.has("database/records.json"));
