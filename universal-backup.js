@@ -3,6 +3,7 @@
 
   const FORMAT = "AKIRA-LIFE-UNIVERSAL-ZIP";
   const VERSION = 1;
+  const ARCHIVE_ROOT = "AKIRA_LIFE_BACKUP";
   const encoder = new TextEncoder();
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const CRC_TABLE = new Uint32Array(256);
@@ -39,7 +40,7 @@
       for (const file of files) {
         safePath(file.path);
         const blob = file.blob instanceof Blob ? file.blob : new Blob([file.bytes]);
-        await writer.add(file.path, new zip.BlobReader(blob), { password, encryptionStrength: 3, compressionMethod: 0 });
+        await writer.add(`${ARCHIVE_ROOT}/${file.path}`, new zip.BlobReader(blob), { password, encryptionStrength: 3, compressionMethod: 0 });
       }
       return await writer.close();
     } catch (error) {
@@ -67,7 +68,9 @@
       const entries = await reader.getEntries();
       if (!entries.length || entries.length > 65534) throw new TypeError("Jumlah file ZIP tidak valid.");
       for (const entry of entries) {
-        const path = safePath(entry.filename);
+        const archivePath = safePath(entry.filename);
+        if (!archivePath.startsWith(`${ARCHIVE_ROOT}/`)) throw new TypeError("Semua isi ZIP harus berada di folder AKIRA_LIFE_BACKUP.");
+        const path = archivePath.slice(ARCHIVE_ROOT.length + 1);
         if (entry.directory) continue;
         if (files.has(path)) throw new TypeError(`Path file ZIP duplikat: ${path}`);
         if (entry.uncompressedSize > 1024 * 1024 * 1024) throw new RangeError(`File ${path} terlalu besar untuk divalidasi di browser.`);
@@ -205,7 +208,7 @@
         ]
       };
       await addFile("schema.json", jsonBytes(schema), { type: "schema" });
-      await addFile("README.txt", `AKIRA LIFE UNIVERSAL BACKUP\n\nThis standard ZIP contains JSON database stores and original media files.\nGallery media is decrypted inside this archive so the ZIP remains readable without the Gallery password. Personal Vault is included encrypted in records.json. If database/personal-vault.json is present, it contains sensitive plaintext and must be protected accordingly.\n\nTo restore with AKIRA LIFE, select this ZIP from Restore Universal ZIP and follow the validation and confirmation steps. Gallery media will be re-encrypted on import using the Gallery password supplied during restore. Personal Vault ciphertext retains its own passphrase/recovery requirements.\n\nThe archive is stored without compression and supports ZIP32. Keep this archive secure; it may contain private documents and Gallery photos/videos.\n`, { type: "instructions" });
+      await addFile("README.txt", `AKIRA LIFE UNIVERSAL BACKUP\n\nAll backup contents are grouped inside the AKIRA_LIFE_BACKUP/ folder. This standard ZIP contains JSON database stores and original media files.\nGallery media is decrypted inside this archive so the ZIP remains readable without the Gallery password. Personal Vault is included encrypted in records.json. If database/personal-vault.json is present, it contains sensitive plaintext and must be protected accordingly.\n\nTo restore with AKIRA LIFE, select this ZIP from Restore Universal ZIP and follow the validation and confirmation steps. Gallery media will be re-encrypted on import using the Gallery password supplied during restore. Personal Vault ciphertext retains its own passphrase/recovery requirements.\n\nThe archive is stored without compression and supports ZIP32. Keep this archive secure; it may contain private documents and Gallery photos/videos.\n`, { type: "instructions" });
       await addFile("recovery-kit/README.txt", `RECOVERY KIT\n\nThis directory contains the project documentation needed to understand the data model and recovery process. It is a technical guide, not an automatic replacement application. Rebuilding an equivalent application requires implementation, security review, and testing.\n\nTechnology: browser JavaScript, IndexedDB, Web Crypto API, service worker/PWA, static GitHub Pages. No backend is required.\n\nSee the accompanying architecture, database schema, recovery guide, and module documentation files. Database JSON preserves Core store names, row IDs, and relations. Media files are listed in database/media-index.json and manifest.json. Restore the encrypted Gallery media by deriving its key from the Gallery passphrase and the included Gallery settings. The Personal Vault remains encrypted unless an explicitly requested decrypted export is included.\n`, { type: "recovery-kit" });
       for (const [name, content] of Object.entries(documentation)) {
         await addFile(`recovery-kit/${name}`, content, { type: "recovery-document" });
@@ -328,7 +331,7 @@
       };
     }
 
-    return Object.freeze({ exportZip, prepareRestore, inspect, readZip, FORMAT, VERSION });
+    return Object.freeze({ exportZip, prepareRestore, inspect, readZip, FORMAT, VERSION, ARCHIVE_ROOT });
   }
 
   globalThis.AkiraUniversalBackup = Object.freeze({ create });
