@@ -494,8 +494,8 @@ function start() {
   });
 }
 
-function showHome() {
-  if (!confirmNoteDiscard()) return;
+function showHome(skipDiscardConfirmation = false) {
+  if (!skipDiscardConfirmation && !confirmNoteDiscard()) return;
   if (typeof history !== "undefined" && history.state?.akiraLifeRoute) {
     history.replaceState({ akiraLifeHome: true }, "", location.href);
   }
@@ -5514,7 +5514,11 @@ function installBackNavigation() {
       return;
     }
     if (!view.classList.contains("hidden")) {
-      showHome();
+      if (!confirmNoteDiscard()) {
+        history.pushState({ akiraLifeRoute: true }, "", location.href);
+        return;
+      }
+      showHome(true);
     }
   });
 
