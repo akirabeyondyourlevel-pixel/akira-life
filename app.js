@@ -5782,16 +5782,29 @@ async function restore(event) {
 }
 
 async function exportUniversalBackup() {
-  if (!fullBackupService) { toast("Layanan backup lengkap belum tersedia."); return; }
-  const password = await requestSecret("Buat backup terenkripsi", "Kata sandi backup (minimal 12 karakter)", { confirmation: true, minLength: 12 });
+  if (!universalBackupService) { toast("Layanan backup ZIP belum tersedia."); return; }
+  const password = await requestSecret("Buat ZIP AES-256", "Kata sandi ZIP (minimal 12 karakter)", { confirmation: true, minLength: 12 });
   if (password === null) return;
   try {
-    const { blob, manifest } = await fullBackupService.exportFull(password);
+    const snapshot = await storage.backup.snapshot();
+    const hasGallery = snapshot.media.some(item => item.gallery?.encrypted);
+    let galleryPassword = "";
+    if (hasGallery) {
+      galleryPassword = await requestSecret("Buka kunci media Galeri", "Kata sandi Galeri");
+      if (galleryPassword === null) return;
+    }
+    const vaultStatus = await storage.vault.status();
+    let vaultRecords = [];
+    if (vaultStatus.configured) {
+      if (!await ensureVaultUnlocked()) return;
+      vaultRecords = await storage.records.list("Data Pribadi");
+    }
+    const { blob, manifest } = await universalBackupService.exportZip({ password, galleryPassword, vaultRecords });
     const url = URL.createObjectURL(blob), anchor = document.createElement("a");
     const stamp = new Date().toISOString().replaceAll(":", "-").replaceAll(".", "-");
-    anchor.href = url; anchor.download = `AKIRA_LIFE_FULL_BACKUP_${stamp}.zip`; anchor.click();
+    anchor.href = url; anchor.download = `AKIRA_LIFE_STANDALONE_AES256_${stamp}.zip`; anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
-    toast(`Backup lengkap terverifikasi: ${manifest.recordCount} record, ${manifest.mediaCount} media.`);
+    toast(`ZIP AES-256 berhasil dibuat: ${manifest.files.length} file, ${manifest.encryptedGalleryMediaExportedDecrypted} media Galeri.`);
   } catch (error) { reportError(error); }
 }
 
