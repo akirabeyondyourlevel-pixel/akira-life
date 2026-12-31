@@ -33,7 +33,7 @@ const recoveryFiles = [
   "index.html", "landscape.svg", "manifest.webmanifest", "notes.js", "package.json",
   "package-lock.json", "portfolio.js", "receivables.js", "schedule.js", "studio.js",
   "style.css", "sw.js", "universal-backup.js", "vault.js", "icon-192.png", "icon-512.png",
-  "scripts/build.js", "tests/universal-backup.test.js", "tests/full-backup.test.js"
+  "scripts/build.js", "tests/calculator.test.js", "tests/contacts.test.js", "tests/core.test.js", "tests/debts.test.js", "tests/documents.test.js", "tests/family-tree.test.js", "tests/full-backup.test.js", "tests/gallery.test.js", "tests/notes.test.js", "tests/portfolio.test.js", "tests/pwa.test.js", "tests/receivables.test.js", "tests/schedule.test.js", "tests/studio.test.js", "tests/universal-backup.test.js", "tests/vault.test.js"
 ];
 for (const path of recoveryFiles) {
   const destination = resolve(output, "recovery-source", path);
