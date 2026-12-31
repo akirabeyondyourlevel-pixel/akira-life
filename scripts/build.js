@@ -33,7 +33,7 @@ const recoveryFiles = [
   "index.html", "landscape.svg", "manifest.webmanifest", "notes.js", "package.json",
   "package-lock.json", "portfolio.js", "receivables.js", "schedule.js", "studio.js",
   "style.css", "sw.js", "universal-backup.js", "vault.js", "icon-192.png", "icon-512.png",
-  "scripts/build.js", "tests/universal-backup.test.js"
+  "scripts/build.js", "tests/universal-backup.test.js", "tests/full-backup.test.js"
 ];
 for (const path of recoveryFiles) {
   const destination = resolve(output, "recovery-source", path);
