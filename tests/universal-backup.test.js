@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 globalThis.indexedDB = indexedDB;
 globalThis.IDBKeyRange = IDBKeyRange;
 globalThis.document = { baseURI: new URL("../", import.meta.url).href };
-globalThis.fetch = async url => new Response(await readFile(fileURLToPath(url)), {
+globalThis.fetch = async url => {\n  const path = fileURLToPath(url).replace("/recovery-source/", "/");\n  return new Response(await readFile(path), {
   status: 200,
   headers: { "Content-Type": "text/markdown; charset=utf-8" }
 });
