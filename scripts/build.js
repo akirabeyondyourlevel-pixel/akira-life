@@ -6,7 +6,7 @@ const output = resolve(root, "dist");
 const assets = [
   "index.html", "style.css", "core.js", "vault.js", "documents.js", "contacts.js",
   "family-tree.js", "debts.js", "receivables.js", "calculator.js", "notes.js",
-  "schedule.js", "studio.js", "portfolio.js", "gallery.js", "universal-backup.js",
+  "schedule.js", "studio.js", "portfolio.js", "gallery.js", "universal-backup.js", "full-backup.js",
   "app.js", "sw.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "landscape.svg",
   "README.md", "ARCHITECTURE.md", "DATABASE_SCHEMA.md", "RECOVERY_GUIDE.md", "RECOVERY_KIT.md"
 ];
@@ -24,4 +24,20 @@ for (const [, asset] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
   if (/^(?:https?:|data:|#)/.test(asset)) continue;
   await stat(resolve(output, asset));
 }
-console.log(`Production shell built to ${output} (${assets.length} assets).`);
+
+const recoveryFiles = [
+  ".github/workflows/pages.yml", ".gitignore", "ARCHITECTURE.md", "CHANGELOG.md",
+  "DATABASE_SCHEMA.md", "DEVELOPMENT_PROGRESS.md", "README.md", "RECOVERY_GUIDE.md",
+  "RECOVERY_KIT.md", "TESTING.md", "app.js", "calculator.js", "contacts.js", "core.js",
+  "debts.js", "documents.js", "family-tree.js", "gallery.js", "full-backup.js",
+  "index.html", "landscape.svg", "manifest.webmanifest", "notes.js", "package.json",
+  "package-lock.json", "portfolio.js", "receivables.js", "schedule.js", "studio.js",
+  "style.css", "sw.js", "universal-backup.js", "vault.js", "icon-192.png", "icon-512.png",
+  "scripts/build.js", "tests/universal-backup.test.js"
+];
+for (const path of recoveryFiles) {
+  const destination = resolve(output, "recovery-source", path);
+  await mkdir(resolve(destination, ".."), { recursive: true });
+  await copyFile(resolve(root, path), destination);
+}
+console.log(`Production shell built to ${output} (${assets.length} assets + ${recoveryFiles.length} recovery source files).`);
