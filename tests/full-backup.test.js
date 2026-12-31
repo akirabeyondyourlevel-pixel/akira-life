@@ -1,11 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { indexedDB, IDBKeyRange } from "fake-indexeddb";
-import { webcrypto } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
-globalThis.indexedDB=indexedDB;globalThis.IDBKeyRange=IDBKeyRange;globalThis.crypto=webcrypto;
+globalThis.indexedDB=indexedDB;globalThis.IDBKeyRange=IDBKeyRange;
 globalThis.document={baseURI:new URL("../",import.meta.url).href};
 globalThis.fetch=async url=>new Response(await readFile(fileURLToPath(url)).catch(()=>new TextEncoder().encode("recovery source fixture")),{status:200});
 await import("../core.js");await import("../full-backup.js");
