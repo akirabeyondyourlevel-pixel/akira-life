@@ -18,6 +18,7 @@ const ASSETS = [
   new URL("./studio.js", APP_ROOT).href,
   new URL("./portfolio.js", APP_ROOT).href,
   new URL("./gallery.js", APP_ROOT).href,
+  new URL("./zip.min.js", APP_ROOT).href,
   new URL("./universal-backup.js", APP_ROOT).href,
   new URL("./full-backup.js", APP_ROOT).href,
   new URL("./app.js", APP_ROOT).href,
@@ -37,7 +38,7 @@ const ASSETS = [
     "app.js", "calculator.js", "contacts.js", "core.js", "debts.js", "documents.js",
     "family-tree.js", "gallery.js", "full-backup.js", "index.html", "notes.js",
     "portfolio.js", "receivables.js", "schedule.js", "studio.js", "style.css",
-    "sw.js", "universal-backup.js", "vault.js"
+    "sw.js", "universal-backup.js", "vault.js", "zip.min.js", "ZIPJS-LICENSE.txt"
   ].map(path => new URL("./recovery-source/" + path, APP_ROOT).href),
 ];
 
