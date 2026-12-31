@@ -87,7 +87,7 @@ test("service worker precaches the subpath shell and falls back to the app offli
   let activate;
   handlers.activate({ waitUntil: promise => { activate = promise; } });
   await activate;
-  assert.deepEqual(await caches.keys(), ["akira-life-shell-v20", "other-app-cache"]);
+  assert.deepEqual(await caches.keys(), ["akira-life-shell-v19", "other-app-cache"]);
   offline = true;
   let navigation;
   handlers.fetch({
