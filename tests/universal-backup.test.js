@@ -7,10 +7,13 @@ import { fileURLToPath } from "node:url";
 globalThis.indexedDB = indexedDB;
 globalThis.IDBKeyRange = IDBKeyRange;
 globalThis.document = { baseURI: new URL("../", import.meta.url).href };
-globalThis.fetch = async url => {\n  const path = fileURLToPath(url).replace("/recovery-source/", "/");\n  return new Response(await readFile(path), {
-  status: 200,
-  headers: { "Content-Type": "text/markdown; charset=utf-8" }
-});
+globalThis.fetch = async url => {
+  const path = fileURLToPath(url).replace("/recovery-source/", "/");
+  return new Response(await readFile(path), {
+    status: 200,
+    headers: { "Content-Type": "text/markdown; charset=utf-8" }
+  });
+};
 await import("../core.js");
 await import("../gallery.js");
 await import("../zip.min.js");
