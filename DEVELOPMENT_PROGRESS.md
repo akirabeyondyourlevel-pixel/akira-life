@@ -4,7 +4,7 @@
 
 - [x] Penanganan Back Android/browser: modal ditutup lebih dulu, lalu modul kembali ke beranda; riwayat internal disinkronkan dengan tombol kembali UI dan konfirmasi catatan belum tersimpan tetap dijaga.
 - [ ] Uji langsung tombol Back fisik pada Android/Chrome/PWA terpasang; lingkungan CI tidak menyediakan perangkat Android native.
-- Validasi CI untuk commit final dijalankan setelah seluruh perubahan navigasi dan dokumentasi terkumpul.
+- Validasi CI final mencakup regression test Android Back; hasil deployment dicatat setelah workflow selesai.
 
 - [x] Galeri memakai IndexedDB/Core `media`, `albums`, `settings`, dan storage estimate yang ada; tanpa database atau media store duplikat.
 - [x] Foto/video umum divalidasi lewat ekstensi, MIME, dan signature lalu disimpan sebagai Blob AES-256-GCM; kunci diturunkan khusus Galeri dengan PBKDF2-SHA-256 (600.000 iterasi), salt dan nonce acak.
