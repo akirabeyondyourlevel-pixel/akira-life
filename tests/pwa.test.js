@@ -87,7 +87,7 @@ test("service worker precaches the subpath shell and falls back to the app offli
   let activate;
   handlers.activate({ waitUntil: promise => { activate = promise; } });
   await activate;
-  assert.deepEqual(await caches.keys(), ["akira-life-shell-v19", "other-app-cache"]);
+  assert.deepEqual(await caches.keys(), ["akira-life-shell-v20", "other-app-cache"]);
   offline = true;
   let navigation;
   handlers.fetch({
@@ -102,8 +102,8 @@ test("service worker precaches the subpath shell and falls back to the app offli
 test("Profile settings use modern action icons and back buttons use SVG controls", async () => {
  const app = await read("app.js"); const css = await read("style.css");
  assert.match(app, /const PROFILE_ICONS =/); assert.match(app, /profile-option-icon tone-theme/);
- assert.match(app, /profile-option-copy/); assert.match(css, /\\.profile-option-icon/);
- assert.match(css, /\\.profile-grid\\{grid-template-columns:repeat\\(2,minmax\\(0,1fr\\)\\)/);
+ assert.match(app, /profile-option-copy/); assert.match(css, /\.profile-option-icon/);
+ assert.match(css, /\.profile-grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
 });
 
 test("Beranda bottom navigation returns to the home dashboard", async () => {
