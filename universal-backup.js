@@ -39,7 +39,7 @@
       for (const file of files) {
         safePath(file.path);
         const blob = file.blob instanceof Blob ? file.blob : new Blob([file.bytes]);
-        await writer.add(file.path, new zip.BlobReader(blob), { password, encryptionStrength: 3, compressionMethod: zip.CompressionMethod.STORE });
+        await writer.add(file.path, new zip.BlobReader(blob), { password, encryptionStrength: 3, compressionMethod: 0 });
       }
       return await writer.close();
     } catch (error) {
