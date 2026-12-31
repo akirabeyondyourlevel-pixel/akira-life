@@ -26,7 +26,7 @@ for (const [, asset] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
 }
 
 const recoveryFiles = [
-  ".github/workflows/pages.yml", ".gitignore", "ARCHITECTURE.md", "CHANGELOG.md",
+  "recovery-source-pages.yml", ".gitignore", "ARCHITECTURE.md", "CHANGELOG.md",
   "DATABASE_SCHEMA.md", "DEVELOPMENT_PROGRESS.md", "README.md", "RECOVERY_GUIDE.md",
   "RECOVERY_KIT.md", "TESTING.md", "app.js", "calculator.js", "contacts.js", "core.js",
   "debts.js", "documents.js", "family-tree.js", "gallery.js", "full-backup.js",
@@ -38,6 +38,7 @@ const recoveryFiles = [
 for (const path of recoveryFiles) {
   const destination = resolve(output, "recovery-source", path);
   await mkdir(resolve(destination, ".."), { recursive: true });
-  await copyFile(resolve(root, path), destination);
+  const sourcePath = path === "recovery-source-pages.yml" ? ".github/workflows/pages.yml" : path;
+  await copyFile(resolve(root, sourcePath), destination);
 }
 console.log(`Production shell built to ${output} (${assets.length} assets + ${recoveryFiles.length} recovery source files).`);
