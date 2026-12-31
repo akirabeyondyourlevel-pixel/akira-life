@@ -96,3 +96,15 @@ test("service worker precaches the subpath shell and falls back to the app offli
   });
   assert.equal(await (await navigation).text(), "asset:/akira-life/index.html");
 });
+
+
+test("Android Back closes modal first, then returns from module to home", async () => {
+  const app = await read("app.js");
+  assert.match(app, /function installBackNavigation\(\)/);
+  assert.match(app, /window\.addEventListener\("popstate"/);
+  assert.match(app, /if \(!modal\.classList\.contains\("hidden"\)\)\s*\{\s*closeModal\(\);\s*return;/);
+  assert.match(app, /if \(!view\.classList\.contains\("hidden"\)\)\s*\{\s*showHome\(\);/);
+  assert.match(app, /history\.pushState\(\{ akiraLifeModal: true/);
+  assert.match(app, /history\.replaceState\(\{ akiraLifeHome: true \}/);
+  assert.match(app, /event\.key !== "Escape"/);
+});
